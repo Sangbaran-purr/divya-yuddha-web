@@ -130,6 +130,50 @@ async function run() {
     const broke2 = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("L.on === true && L.factory", "L.on === true") }, { on: true, factory: null, deployBlock: null });
     ok("MK5 · breakages bite: without the switch check the shipped (off) page shows the sentence; without the factory check on:true alone shows it",
        !same(broke1) && broke1.html.indexOf(LINE) >= 0 && !same(broke2) && broke2.html.indexOf(LINE) >= 0);
+
+    // ═══ VEST-100-1 PHASE 2 PART 2 — the Mint in the three states (everything off · phase 1 on, phase 2 off · both on) ═══
+    const DATE = "1 December 2026", CLAIM = "0x2222222222222222222222222222222222222222";
+    const P1 = { on: true, factory: FACT, deployBlock: 1 };
+    const base1 = await mk(OLD, P1);   // the COMMITTED page with phase 1 on — the yardstick for "phase 1 on, phase 2 off"
+    const same1 = (a) => a.html === base1.html && a.reqs === base1.reqs && a.ls === base1.ls;
+    const p2off = [Object.assign({}, P1, { buy: false, claim: CLAIM, buyFrom: DATE }), Object.assign({}, P1, { buy: true, claim: null, buyFrom: DATE }),
+      Object.assign({}, P1, { buy: true, claim: CLAIM, buyFrom: "  " }), Object.assign({}, P1, { buy: "yes", claim: CLAIM, buyFrom: DATE }), Object.assign({}, P1)];
+    const r1 = [];
+    for (const L of p2off) r1.push(same1(await mk(NOW, L)));
+    ok("MK6 · phase 1 on, phase 2 off (buy false · no claim · no date · buy not exactly true · the keys absent): the Mint is the committed phase-1 page (DOM, reads, storage)",
+       r1.every(Boolean) && base1.html.indexOf(LINE) >= 0, r1.join(","));
+    const allOff = [Object.assign({ on: false, factory: FACT, deployBlock: 1 }, { buy: true, claim: CLAIM, buyFrom: DATE }), { on: true, factory: null, deployBlock: null, buy: true, claim: CLAIM, buyFrom: DATE }];
+    const r0 = []; for (const L of allOff) r0.push(same(await mk(NOW, L)));
+    ok("MK7 · phase 2 asked for while phase 1 is off: the Mint is the committed page with everything off", r0.every(Boolean), r0.join(","));
+    const both = await mk(NOW, Object.assign({}, P1, { buy: true, claim: CLAIM, buyFrom: DATE }));
+    const d = both.w.document, text = d.body.textContent.replace(/\s+/g, " ");
+    const vrow = Array.from(d.querySelectorAll(".terms .trow")).find((r) => r.querySelector(".k").textContent.trim() === "Vesting");
+    const RULED = "Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before " + DATE + " keep their original terms: 15% at purchase and 85% vesting across the two years after listing.";
+    ok("MK8 · both on: the Vesting term reads the ruled sentence with the go-live date, then the phase-1 sentence — and nothing else",
+       vrow && vrow.querySelector(".v").textContent === RULED + " " + LINE, vrow ? vrow.querySelector(".v").textContent : "no row");
+    // every sentence that would be FALSE for a new purchase, and every line that says vested coin earns once activated
+    const FALSE_NOW = ["15% of each purchase arrives liquid", "85% vests linearly", "earns staking rewards", "earns only after activation", "ACTIVATE TO EARN",
+      "It Earns, Once Woken", "Wake It", "does not earn before activation", "vested to your address", "four stations", "Station IV"];
+    const left = FALSE_NOW.filter((f) => text.indexOf(f) >= 0 || d.body.innerHTML.indexOf(f) >= 0);
+    ok("MK9 · both on: NO sentence false for a new purchase remains on the Mint — the 15/85 sentence, every earns-once-activated line, Station IV, the 'four stations' count, 'vested to your address'",
+       left.length === 0 && d.querySelectorAll("#rite .rung").length === 3 && d.querySelectorAll(".uses .use").length === 2, left.join(" | "));
+    ok("MK10 · both on: the rest of the Mint is untouched (the other two coin cards, Stations I–III, the other terms) and no extra read is made",
+       /It Buys the Cards/.test(text) && /It Sits at the Tables/.test(text) && /Register/.test(text) && /Receive the Pass/.test(text) && /Strike the Coin/.test(text)
+       && /The price and the vesting schedule stand in the terms below/.test(text) && /Exchange Listing/.test(text) && both.reqs === base1.reqs);
+    const s3 = Array.from(d.querySelectorAll("#rite .rung")).find((r) => /Strike the Coin/.test(r.textContent));
+    ok("MK13 · both on: Station III reads the ruled sentence in place of the removed one, then its own next sentence unchanged",
+       s3 && s3.querySelector("p").textContent.indexOf("Connect, confirm, and the coin is yours — held for you in your own locker on Polygon. The price and the vesting schedule stand in the terms below;") === 0,
+       s3 ? s3.querySelector("p").textContent : "no station III");
+    const uses = d.querySelector(".uses"), st = d.getElementById("mint-uses-two");
+    ok("MK14 · both on: the two remaining coin cards fill their row on desktop (a two-column rule above 820 px only; phones keep the page's one column)",
+       uses && /\buses-two\b/.test(uses.className) && st && st.textContent === "@media (min-width:821px){.mint-body .uses.uses-two,.uses.uses-two{grid-template-columns:repeat(2,1fr)}}"
+       && d.querySelectorAll("#mint-uses-two").length === 1);
+    const twice2 = await mk(NOW, Object.assign({}, P1, { buy: true, claim: CLAIM, buyFrom: DATE }), 2);
+    ok("MK11 · mounted twice with both on: the same page (nothing removed twice, the sentence once)", twice2.html === both.html);
+    const nodate = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace('typeof L.buyFrom === "string" && L.buyFrom.trim() !== ""', "true") }, Object.assign({}, P1, { buy: true, claim: CLAIM, buyFrom: "" }));
+    const noremove = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("if (h && h.textContent.trim() === MINT_RETIRED.earnsCard) u.parentNode.removeChild(u);", "") }, Object.assign({}, P1, { buy: true, claim: CLAIM, buyFrom: DATE }));
+    ok("MK12 · breakages bite: without the date check phase 2 runs with no date; without the removal the earns card stays",
+       !same1(nodate) && noremove.w.document.body.textContent.indexOf("It Earns, Once Woken") >= 0);
   }
   {
     const m = R("mint.html");

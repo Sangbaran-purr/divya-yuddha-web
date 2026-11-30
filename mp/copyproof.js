@@ -701,6 +701,51 @@ for (const [tag, line] of LK_MINT) {
 }
 ok("LKM2 · the Mint's locker sentence is not in mint.html itself (it is added only with the switch on)",
    fs.readFileSync(path.resolve(__dirname, "..", "mint.html"), "utf8").indexOf(LK_MINT[0][1]) < 0);
+// VEST-100-1 phase 2 part 2 — the four ruled lines with both switches on (owner, 2026-11-30): §16 → the page that carries each
+const LK_P2 = [
+  ["LKP1 buy headline", "100% locked. Released in 24 months from exchange listing.", "js/dashboard.js", "var LOCKER_BUY_COPY = {"],
+  ["LKP2 buy detail", "Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.", "js/dashboard.js", "var LOCKER_BUY_COPY = {"],
+  ["LKP3 mint vesting", "Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.", "js/mintstatus.js", "var PHASE2_MINT_COPY = {"],
+  ["LKP4 report vault", "Since [date], every purchase is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.", "js/report.js", "var PHASE2_REPORT_COPY = {"],
+];
+for (const [tag, line, file, open] of LK_P2) {
+  const src = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");
+  const blk = (src.split(open)[1] || "").split("};")[0];
+  ok(tag + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(line)), line);
+  ok(tag + " — carried verbatim by " + file, blk.indexOf(JSON.stringify(line)) >= 0, line);
+}
+// owner rulings 2026-11-30 (phase 2 part 2): Station III's sentence, and the buy panel's limit / pass / refusal lines
+LK_P2.push(["LKP6 mint station III", "Connect, confirm, and the coin is yours — held for you in your own locker on Polygon.", "js/mintstatus.js", "var PHASE2_MINT_COPY = {"]);
+for (const r of LK_P2.slice(-1)) {
+  const src = fs.readFileSync(path.resolve(__dirname, "..", r[2]), "utf8"), blk = (src.split(r[3])[1] || "").split("};")[0];
+  ok(r[0] + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(r[1])), r[1]);
+  ok(r[0] + " — carried verbatim by " + r[2], blk.indexOf(JSON.stringify(r[1])) >= 0, r[1]);
+}
+const P2_DASH = fs.readFileSync(path.resolve(__dirname, "..", "js", "dashboard.js"), "utf8");
+const P2_MORE_BLK = (P2_DASH.split("var LOCKER_BUY_MORE = {")[1] || "").split("};")[0];
+const P2_ERR_BLK = (P2_DASH.split("var LOCKER_ERR_PLAIN = {")[1] || "").split("};")[0];
+const LK_P2B = [
+  ["LKP7 room left", "roomLeft", "Your wallet and your locker together can buy up to USD 25,000 in this round. You can buy up to USD {left} more."],
+  ["LKP8 room none", "roomNone", "Your wallet and your locker together have reached this round's USD 25,000 limit."],
+  ["LKP9 pass", "passMismatch", "We couldn't prepare your presale pass — please try again in a moment."],
+];
+const LK_P2E = [
+  ["LKP10 AboveCombinedMax", "AboveCombinedMax", "This purchase would take your wallet and your locker together over this round's USD 25,000 limit. Try a smaller amount."],
+  ["LKP11 IsLocker", "IsLocker", "This address is a locker, not a wallet. Connect your own wallet to buy."],
+  ["LKP12 NoLocker", "NoLocker", "This wallet has no locker yet."],
+  ["LKP13 NotAllowlisted", "NotAllowlisted", "Your presale pass doesn't match your locker. Refresh the page to get a new pass, then try again."],
+  ["LKP14 UnknownAsset", "UnknownAsset", "This coin can't be used here. Pay with USDT or USDC."],
+];
+for (const [tag, key, line] of LK_P2B) {
+  ok(tag + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(line)), line);
+  ok(tag + " — carried verbatim by dashboard.js (LOCKER_BUY_MORE." + key + ")", P2_MORE_BLK.indexOf(key + ": " + JSON.stringify(line)) >= 0, line);
+}
+for (const [tag, key, line] of LK_P2E) {
+  ok(tag + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(key + ": " + line)), line);
+  ok(tag + " — carried verbatim by dashboard.js (LOCKER_ERR_PLAIN." + key + ")", P2_ERR_BLK.indexOf(key + ": " + JSON.stringify(line)) >= 0, line);
+}
+ok("LKP5 · schedule only: none of the phase-2 lines speaks of rewards, earning, staking or Activate",
+   LK_P2.concat(LK_P2B.map((r) => [r[0], r[2]]), LK_P2E.map((r) => [r[0], r[2]])).every((r) => !/reward|earn|stak|ROI|Activate/i.test(r[1])));
 ok("LKR2 · schedule only: the report's locker block speaks of no rewards, earning, staking or ROI",
    LKR_BLOCK.length > 0 && !/reward|earn|stak|ROI|Activate|%/i.test(LKR_BLOCK.replace(/\/\/[^\n]*/g, "")));
 ok("LK15 · schedule only: no locker word speaks of rewards, earning, staking or Activate (ruling 7)",
@@ -759,6 +804,6 @@ ok("SR4 · the USD card and the bundle + top-up roads stop on a moved price with
 ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve and buy) and stops on a moved price",
    (STORE.match(/freshCardThen\(btn, msg, row, function \(\) \{ do(ApproveThenSwap|Buy)\(/g) || []).length >= 3 && /stop = PRICE_CHANGED/.test(STORE));
 
-const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + RR_LAW.length + SR_LAW.length;
+const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + LK_P2.length + LK_P2B.length + LK_P2E.length + RR_LAW.length + SR_LAW.length;
 console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail) + " (" + RULED_ALL + " ruled lines × doc+code across EIGHT pairs, + " + (pass + fail - RULED_ALL * 2) + " structural)");
 process.exit(fail === 0 ? 0 : 1);

@@ -62,6 +62,12 @@ window.DY_MF_CONFIG = {
     on: false,
     factory: null,
     deployBlock: null,
+    // VEST-100-1 PHASE 2 — PORTAL PURCHASES INTO LOCKERS. Its own switch, OFF by default. Phase 2 runs ONLY when phase 1 is
+    // on (above) AND `buy` is true AND `claim` (the ToranaLockerClaim address) AND `buyFrom` (the go-live date, as it is to
+    // be written on the pages, e.g. "1 December 2026") are both set. Anything less: portal buying exactly as today (15/85).
+    buy: false,
+    claim: null,
+    buyFrom: null,
   },
 
   // ── Polygon mainnet read endpoint ──

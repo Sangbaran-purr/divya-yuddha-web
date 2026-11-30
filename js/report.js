@@ -67,6 +67,28 @@ window.DYReport = (function () {
     held: "Held in lockers",
   };
   function lockersOn() { var L = FILE.lockers; return !!(L && L.on === true && L.factory); }
+  // VEST-100-1 PHASE 2 — portal purchases into Lockers: its own switch inside the lockers block (phase 1 on AND `buy` true AND
+  // the new Torana claim AND the go-live date set). On: buyers are counted as PEOPLE (a Locker maps to its person, read from
+  // the factory's LockerCreated), "Held in lockers" includes what Locker purchases delivered, and the vault's sentence is the
+  // ruled one below. The sale's own totals are never touched.
+  function phase2On() { var L = FILE.lockers; return lockersOn() && L.buy === true && !!L.claim && typeof L.buyFrom === "string" && L.buyFrom.trim() !== ""; }
+  var LOCKER_CREATED_TOPIC = null;   // keccak("LockerCreated(address,address)"), set once ethers is loaded
+  var PHASE2_REPORT_COPY = {   // docs/DASHBOARD_DESIGN_v1.md §16; pinned by mp/copyproof.js ([date] = mf-config.js lockers.buyFrom)
+    vault: "Since [date], every purchase is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.",
+  };
+  // the factory's LockerCreated: locker (lowercase) -> its person (lowercase). null when the logs could not be read.
+  function lockerOwners(provider) {
+    var L = FILE.lockers, from = Number(L.deployBlock) > 0 ? Number(L.deployBlock) : 0;
+    LOCKER_CREATED_TOPIC = LOCKER_CREATED_TOPIC || ethersRef.id("LockerCreated(address,address)");
+    return provider.getBlockNumber().then(function (latest) {
+      return scanLogs(provider, L.factory, [LOCKER_CREATED_TOPIC], from, latest).then(function (logs) {
+        if (!logs) return null;
+        var m = {};
+        logs.forEach(function (l) { m[("0x" + l.topics[2].slice(26)).toLowerCase()] = ("0x" + l.topics[1].slice(26)).toLowerCase(); });
+        return m;
+      });
+    }).catch(function () { return null; });
+  }
   var DESK_ABI = [
     "function reserve() view returns (uint256)",
     "event Redeemed(address indexed user, uint256 dycAmount, uint256 usdtOut)",
@@ -74,6 +96,7 @@ window.DYReport = (function () {
 
   // ---- formatting ----
   function $(id) { return document.getElementById(id); }
+  function esc(t) { return String(t).replace(/[&<>"']/g, function (ch) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]; }); }
   function fmtUnits(v, dec, maxfrac) {
     if (v == null) return "—";
     try {
@@ -171,8 +194,10 @@ window.DYReport = (function () {
       var roundTxt = round === 1 ? "PRESALE OPEN" : round === 2 ? "PUBLIC OPEN" : "BETWEEN ROUNDS";
       chip.innerHTML = "<span class='buy-round " + (round === 2 ? "public" : "presale") + "'>" + roundTxt + "</span>";
       var totalSold = pSold + qSold;
-      var lk = lockersOn() ? lockerFigures(logProvider(), c) : null;   // VEST-100-1: only with the switch on
-      return (lk ? Promise.all([countBuyers(logProvider(), c), lk]) : countBuyers(logProvider(), c).then(function (n) { return [n, null]; })).then(function (rr) {
+      var p2 = phase2On(), owners = p2 ? lockerOwners(logProvider()) : null;   // VEST-100-1 PHASE 2 only
+      var lk = lockersOn() ? (p2 ? owners.then(function (o) { return lockerFigures(logProvider(), c, o); }) : lockerFigures(logProvider(), c)) : null;   // VEST-100-1: only with the switch on
+      var nb = p2 ? owners.then(function (o) { return o ? countBuyers(logProvider(), c, o) : null; }) : countBuyers(logProvider(), c);
+      return (lk ? Promise.all([nb, lk]) : nb.then(function (n) { return [n, null]; })).then(function (rr) {
         var buyers = rr[0];
         b.innerHTML =
           "<div class='rep-figrow'><span>Current round</span><b>" + roundTxt + "</b></div>" +
@@ -206,12 +231,16 @@ window.DYReport = (function () {
   }
   // VEST-100-1 — the two figures from the logs: the factory's Dropped, then DYC Transfers out of the lockers dropped into.
   var LOCKER_TOPIC_CHUNK = 50;   // locker addresses per Transfer scan (one OR'ed `from` topic list)
-  function lockerFigures(provider, c) {
+  function lockerFigures(provider, c, owners) {
     var L = FILE.lockers, from = Number(L.deployBlock) > 0 ? Number(L.deployBlock) : (c.deployBlock || 0);
+    if (owners === null) return Promise.resolve({ people: null, dropped: null, held: null });   // PHASE 2: the lockers unread → "—"
     return provider.getBlockNumber().then(function (latest) {
       var iface = new ethersRef.Interface(LOCKER_DROP_ABI);
-      return scanLogs(provider, L.factory, [iface.getEvent("Dropped").topicHash], from, latest).then(function (logs) {
-        if (!logs) return { people: null, dropped: null, held: null };
+      // PHASE 2: what each Locker's own purchases delivered (the sale's Purchased with a Locker as its buyer), read once
+      var bought = owners ? purchasesIntoLockers(provider, c, owners, from, latest) : Promise.resolve({});
+      return Promise.all([scanLogs(provider, L.factory, [iface.getEvent("Dropped").topicHash], from, latest), bought]).then(function (both) {
+        var logs = both[0], intoBuy = both[1];
+        if (!logs || intoBuy === null) return { people: null, dropped: null, held: null };
         var people = {}, into = {}, dropped = 0n;
         logs.forEach(function (l) {
           var a; try { a = iface.parseLog(l).args; } catch (e) { return; }
@@ -221,6 +250,7 @@ window.DYReport = (function () {
           dropped += a.amount;
         });
         var res = { people: Object.keys(people).length, dropped: dropped, held: null };
+        Object.keys(intoBuy).forEach(function (k) { into[k] = (into[k] || 0n) + intoBuy[k]; });   // PHASE 2: purchases are held too
         var lockers = Object.keys(into);
         if (!lockers.length) { res.held = 0n; return res; }
         if (!c.dycoin) return res;
@@ -248,6 +278,23 @@ window.DYReport = (function () {
       });
     }).catch(function () { return { people: null, dropped: null, held: null }; });
   }
+  // PHASE 2 — the DYC each Locker's purchases delivered: Purchased logs whose buyer is a Locker (topic1 ∈ the Lockers)
+  function purchasesIntoLockers(provider, c, owners, from, latest) {
+    var lockers = Object.keys(owners), out = {}, i = 0;
+    if (!lockers.length || !c.dycoinSale) return Promise.resolve(out);
+    var topic = ethersRef.id("Purchased(address,uint8,address,uint256,uint256,uint256,uint256)");
+    var iface = new ethersRef.Interface(SALE_ABI);
+    function next() {
+      if (i >= lockers.length) return out;
+      var part = lockers.slice(i, i + LOCKER_TOPIC_CHUNK); i += LOCKER_TOPIC_CHUNK;
+      return scanLogs(provider, c.dycoinSale, [topic, part.map(function (a) { return ethersRef.zeroPadValue(a, 32); })], from, latest).then(function (logs) {
+        if (!logs) return null;
+        logs.forEach(function (l) { var a; try { a = iface.parseLog(l).args; } catch (e) { return; } var k = a.buyer.toLowerCase(); out[k] = (out[k] || 0n) + a.dycOut; });
+        return next();
+      });
+    }
+    return Promise.resolve(next());
+  }
   function roundBlock(name, price, sold, cap) {
     var pct = pctOf(sold, cap);
     return "<div class='rep-round'>" +
@@ -257,13 +304,14 @@ window.DYReport = (function () {
       "</div>";
   }
 
-  function countBuyers(provider, c) {
+  function countBuyers(provider, c, owners) {
     return provider.getBlockNumber().then(function (latest) {
       var topic = ethersRef.id("Purchased(address,uint8,address,uint256,uint256,uint256,uint256)");
       return scanLogs(provider, c.dycoinSale, [topic], c.deployBlock || 0, latest).then(function (logs) {
         if (!logs) return null;
         var set = {};
-        logs.forEach(function (l) { set[l.topics[1]] = 1; }); // topic1 = indexed buyer
+        if (owners) logs.forEach(function (l) { var b = ("0x" + l.topics[1].slice(26)).toLowerCase(); set[owners[b] || b] = 1; });   // PHASE 2: a Locker is its person
+        else logs.forEach(function (l) { set[l.topics[1]] = 1; }); // topic1 = indexed buyer
         return Object.keys(set).length;
       });
     }).catch(function () { return null; });
@@ -278,7 +326,9 @@ window.DYReport = (function () {
       b.innerHTML =
         "<div class='rep-big'><span class='rep-biglabel'>Currently vesting</span><span class='rep-bigval'>" + fmtDyc(vesting) + " <em>DYC</em></span></div>" +
         "<div class='rep-figrow'><span>Released &amp; claimed <span class='rep-src'>from event logs</span></span><b>" + (claimed == null ? "—" : fmtDyc(claimed) + " DYC") + "</b></div>" +
-        "<div class='rep-note'>85% of every purchase vests linearly across the two years after exchange listing. Before listing, nothing has matured — released stays at zero.</div>" +
+        (phase2On()
+          ? "<div class='rep-note'>" + PHASE2_REPORT_COPY.vault.split("[date]").join(esc(FILE.lockers.buyFrom.trim())) + " Before listing, nothing has matured — released stays at zero.</div>"
+          : "<div class='rep-note'>85% of every purchase vests linearly across the two years after exchange listing. Before listing, nothing has matured — released stays at zero.</div>") +
         "<div class='rep-verifyrow'>" + verify(c.vestingVault, "Verify the vault contract") + "</div>";
     }).catch(function () { b.innerHTML = repFail(); });
   }

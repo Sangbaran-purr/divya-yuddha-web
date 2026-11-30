@@ -374,6 +374,47 @@ exchange listing.") ONLY while `mf-config.js` `lockers` is on — `on` true and 
 dashboard and the report. With the switch off the Mint page is byte-identical to the page before lockers: nothing is
 added and nothing more is read.
 
+### Phase 2 — portal purchases into lockers (VEST-100-1 phase 2 part 2, owner rulings 2026-11-30; ruled lines pinned by `mp/copyproof.js`)
+Its own switch inside `mf-config.js` `lockers`: `buy` (false by default), `claim` (the ToranaLockerClaim address) and
+`buyFrom` (the go-live date as it is written on the pages, e.g. "1 December 2026"). Phase 2 runs only when phase 1 is on AND
+`buy` is true AND `claim` and `buyFrom` are both set; otherwise every page behaves exactly as with phase 1 alone (portal
+buying as today, 15/85). [date] below is `buyFrom`.
+
+The buy panel (doc → `js/dashboard.js` LOCKER_BUY_COPY), replacing the 15% / 85% tiles and their narration:
+- 100% locked. Released in 24 months from exchange listing.
+- Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.
+
+The Mint page (doc → `js/mintstatus.js` PHASE2_MINT_COPY), replacing the Vesting term's 15% liquid / 85% vests sentence:
+- Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
+
+The proceeds report (doc → `js/report.js` PHASE2_REPORT_COPY), replacing the "85% of every purchase vests" sentence:
+- Since [date], every purchase is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
+
+Removed with phase 2 on (owner's ruling — removed, not reworded, not limited by date): every public line that says vested
+coin earns staking rewards once activated — on `mint.html` the "It Earns, Once Woken" card (its heading, its sentence and
+its ACTIVATE TO EARN link), Station IV "Wake It" (its heading, its sentence and its quoted law), and the Vesting term's
+"Vested coin earns only after activation — station IV of the rite."; on the dashboard, the after-purchase staking offer.
+Also removed, as false for a new purchase (owner-approved 2026-11-30): the ladder's "four stations · " (three remain), and
+Station III's "Connect, confirm, and the coin is yours — vested to your address on Polygon.", which is replaced by
+(doc → `js/mintstatus.js` PHASE2_MINT_COPY):
+- Connect, confirm, and the coin is yours — held for you in your own locker on Polygon.
+
+With phase 2 on, the two remaining coin cards fill their row evenly on desktop (phones keep one column). Kept as they read
+today (owner, 2026-11-30): the dashboard's staking card and its Activate controls, the Terms' Cash-Out Desk row, Station II.
+
+The buy panel's combined-limit lines and pass line (doc → `js/dashboard.js` LOCKER_BUY_MORE; approved as drafted 2026-11-30).
+{left} is the room still open this round, in USD with two decimals:
+- Your wallet and your locker together can buy up to USD 25,000 in this round. You can buy up to USD {left} more.
+- Your wallet and your locker together have reached this round's USD 25,000 limit.
+- We couldn't prepare your presale pass — please try again in a moment.
+
+The factory's refusals, in plain words (doc → `js/dashboard.js` LOCKER_ERR_PLAIN; approved as drafted 2026-11-30):
+- AboveCombinedMax: This purchase would take your wallet and your locker together over this round's USD 25,000 limit. Try a smaller amount.
+- IsLocker: This address is a locker, not a wallet. Connect your own wallet to buy.
+- NoLocker: This wallet has no locker yet.
+- NotAllowlisted: Your presale pass doesn't match your locker. Refresh the page to get a new pass, then try again.
+- UnknownAsset: This coin can't be used here. Pay with USDT or USDC.
+
 ### The admin Vested Drop panel (VEST-100-1 phase 1 part 3; ruled line pinned by `mp/copyproof.js`, doc → `js/admin.js`)
 - This address is a contract. Confirm it is the person's own wallet.
 - This address has no checksum, so a typo cannot be detected. Check it character by character.

@@ -93,7 +93,18 @@ window.DYDash = (function () {
     "function release(address buyer) returns (uint256)",
     "event Dropped(address indexed person, address indexed locker, uint256 amount, bytes32 ref)",
     "event Released(address indexed buyer, uint256 amount, uint256 step)",   // emitted by the Locker itself
+    // VEST-100-1 PHASE 2 — the portal purchase into the buyer's own Locker (read and called ONLY while phase2On())
+    "function lockerOf(address buyer) view returns (address)",
+    "function buyWithStable(address asset, uint256 amount, bytes pass) returns (uint256)",
+    "error AboveCombinedMax(uint256 combinedUsdE18, uint256 maxUsdE18)", "error IsLocker(address person)", "error NoLocker(address buyer)",
   ];
+  // VEST-100-1 PHASE 2 — ToranaLockerClaim (wallet + Locker spend). No status(): the page reads what the contract checks.
+  var TORANA2_ABI = ["function spentUsdE18(address) view returns (uint256)", "function claimed(address) view returns (bool)", "function claimFor(address) returns (uint256)",
+    "error NotEligible(address buyer, uint256 spentUsdE18)", "error AlreadyClaimed(address buyer)", "error HoldsTorana(address buyer)", "error ClaimedFromOldClaim(address buyer)",
+    "error NotAuthorizedMinter(address caller)", "error AlreadyHolds(address holder)", "error ERC721InvalidReceiver(address receiver)"];
+  // the sale's per-round spend and maximum: the combined USD 25,000 limit across a wallet and its Locker (ruling 8)
+  var SALE_LIMIT_ABI = ["function presaleSpentUsdE18(address) view returns (uint256)", "function publicSpentUsdE18(address) view returns (uint256)",
+    "function presaleMaxUsdE18() view returns (uint256)", "function publicMaxUsdE18() view returns (uint256)"];
   var LOCKER_STEP = 2628000, LOCKER_STEPS = 24;   // Locker.sol STEP / STEPS (public constants; pinned by tests/suites/lockers.js)
   // VEST-100-1 — THE LOCKER WORDS (owner-approved 2026-11-27; docs/DASHBOARD_DESIGN_v1.md §16, pinned by mp/copyproof.js).
   // Schedule only: no locker line speaks of rewards, and the dashboard never offers Activate for locker coins (ruling 7).
@@ -111,6 +122,25 @@ window.DYDash = (function () {
     feedIn: "Received {amount} DYC into your locker",
     feedOut: "Released {amount} DYC from your locker",
     subtitle: "Locked coin",
+  };
+  // VEST-100-1 PHASE 2 — THE BUY PANEL'S WORDS with both switches on (owner-approved 2026-11-30; DASHBOARD_DESIGN_v1 §16,
+  // pinned by mp/copyproof.js). They replace the 15% / 85% tiles and narration.
+  var LOCKER_BUY_COPY = {
+    headline: "100% locked. Released in 24 months from exchange listing.",
+    detail: "Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.",
+  };
+  // RULED (owner, 2026-11-30 — approved as drafted; DASHBOARD_DESIGN_v1 §16, pinned by mp/copyproof.js). Both switches on only.
+  var LOCKER_BUY_MORE = {
+    roomLeft: "Your wallet and your locker together can buy up to USD 25,000 in this round. You can buy up to USD {left} more.",
+    roomNone: "Your wallet and your locker together have reached this round's USD 25,000 limit.",
+    passMismatch: "We couldn't prepare your presale pass — please try again in a moment.",
+  };
+  var LOCKER_ERR_PLAIN = {
+    AboveCombinedMax: "This purchase would take your wallet and your locker together over this round's USD 25,000 limit. Try a smaller amount.",
+    IsLocker: "This address is a locker, not a wallet. Connect your own wallet to buy.",
+    NoLocker: "This wallet has no locker yet.",
+    NotAllowlisted: "Your presale pass doesn't match your locker. Refresh the page to get a new pass, then try again.",
+    UnknownAsset: "This coin can't be used here. Pay with USDT or USDC.",
   };
   function lcopy(t, o) { return t.replace(/\{(\w+)\}/g, function (m, k) { return o[k] != null ? String(o[k]) : m; }); }
 
@@ -482,6 +512,11 @@ window.DYDash = (function () {
   // AND a factory address; anything less keeps every locker road dark and the page exactly as it was.
   function lockersOn() { var L = FILE.lockers; return !!(L && L.on === true && L.factory); }
   function lockerFactory() { return lockersOn() ? FILE.lockers.factory : null; }
+  // VEST-100-1 PHASE 2 — ITS OWN SWITCH, inside the lockers block: phase 1 on AND `buy` true AND the new Torana claim AND the
+  // go-live date set. Anything less: the buy panel, the Torana line, the feed and the card exactly as before (15/85).
+  function phase2On() { var L = FILE.lockers; return lockersOn() && L.buy === true && !!L.claim && typeof L.buyFrom === "string" && L.buyFrom.trim() !== ""; }
+  var GAS_LOCKER_BUY = 530000;   // the approval bot's Locker-buy budget (services/approval-bot/src/gas.js LOCKER_BUY_GAS) — one number
+  function lockerPassKey(locker) { return "dymf::lockerPass::" + String(locker).toLowerCase(); }
 
   function withEthers() { return W.loadEthers().then(function (e) { ethersRef = e; return e; }); }
   // Reads (M-F4/b/c). Two chains from ONE builder. batchMaxCount:1 (M-F4b).
@@ -728,7 +763,7 @@ window.DYDash = (function () {
     if (!lockersOn()) return;
     var el = document.querySelector("#card-vesting .bcard-sub"); if (!el) return;
     if (lockerSubOrig === null) lockerSubOrig = el.textContent;
-    var want = hasLock ? LOCKER_COPY.subtitle : lockerSubOrig;
+    var want = (hasLock || phase2On()) ? LOCKER_COPY.subtitle : lockerSubOrig;   // PHASE 2: every new purchase is locked in full
     if (el.textContent !== want) el.textContent = want;
   }
   // the locker's lines use the card's body-text colour and weight (the "Released but unclaimed" label's), not the dim note gold
@@ -901,7 +936,12 @@ window.DYDash = (function () {
     if (c.vestingVault) { q("vGranted", c.vestingVault, iVv, "grantedTo", [addr]); q("vVested", c.vestingVault, iVv, "vestedSoFar", [addr]); q("vRel", c.vestingVault, iVv, "releasable", [addr]); }
     if (c.winningsDesk) { q("wRed", c.winningsDesk, iWd, "redeemed", [addr]); q("wLast", c.winningsDesk, iWd, "lastRedeem", [addr]); q("wInv", c.winningsDesk, iWd, "invitePaid", [addr]); }
     if (c.inviteServiceUrl && c.accessNFT) q("torana", c.accessNFT, iNft, "balanceOf", [addr]);
-    if (c.toranaClaim) q("tSt", c.toranaClaim, iTk, "status", [addr]);
+    if (phase2On()) {   // VEST-100-1 PHASE 2: the Torana through the new claim — what it checks, read here
+      var iT2 = I(TORANA2_ABI);
+      q("t2Spent", FILE.lockers.claim, iT2, "spentUsdE18", [addr]); q("t2Claimed", FILE.lockers.claim, iT2, "claimed", [addr]);
+      if (c.toranaClaim) q("t2Old", c.toranaClaim, I(["function claimed(address) view returns (bool)"]), "claimed", [addr]);
+      if (c.accessNFT) q("t2Bal", c.accessNFT, iNft, "balanceOf", [addr]);
+    } else if (c.toranaClaim) q("tSt", c.toranaClaim, iTk, "status", [addr]);
     if (c.holderStaking) { q("hsN", c.holderStaking, iHs, "positionCount", [addr]); q("hsPend", c.holderStaking, iHs, "pendingRoi", [addr]); q("hsRoi", c.holderStaking, iHs, "roi", [addr]); q("hsReg", c.holderStaking, iHs, "vestedRegistered", [addr]); }
     if (c.dycoinSale) q("ico", c.dycoinSale, iSale, "attributionLocked", [addr]);
     if (lockersOn()) q("lk", lockerFactory(), I(LOCKER_ABI), "statusOf", [addr]);   // VEST-100-1: the locker, in the same one read
@@ -943,7 +983,14 @@ window.DYDash = (function () {
         else d.winErr = true;
       }
       if (at.torana != null) { if (ok("torana")) d.torana = v("torana"); else d.toranaErr = true; }
-      if (c.toranaClaim) { var st = v("tSt"); d.toranaSt = st ? { s: Number(st[0]), spent: st[1], short: st[2] } : null; }
+      if (phase2On()) {
+        // the ToranaIcoClaim status codes, from the new claim's checks: 0 eligible · 1 below USD 100 · 2 claimed · 3 holds one
+        var T100 = 100n * 10n ** 18n;
+        if (ok("t2Spent") && ok("t2Claimed") && (!c.toranaClaim || ok("t2Old")) && (!c.accessNFT || ok("t2Bal"))) {
+          var sp = v("t2Spent"), cl = v("t2Claimed") || (c.toranaClaim ? v("t2Old") : false), bal = c.accessNFT ? v("t2Bal") : 0n;
+          d.toranaSt = cl ? { s: 2, spent: sp, short: 0n } : bal > 0n ? { s: 3, spent: sp, short: 0n } : sp < T100 ? { s: 1, spent: sp, short: T100 - sp } : { s: 0, spent: sp, short: 0n };
+        } else d.toranaSt = null;
+      } else if (c.toranaClaim) { var st = v("tSt"); d.toranaSt = st ? { s: Number(st[0]), spent: st[1], short: st[2] } : null; }
       if (c.dycoinSale) { if (ok("ico")) d.isIcoBuyer = !!v("ico"); else { d.isIcoBuyer = null; console.warn("ICO-buyer provenance read failed — staking gate follows the 10,000 DYC floor rule this cycle"); } }
       if (g && g.deskReserve != null) d.deskReserve = g.deskReserve;
       // VEST-100-1 — THE LOCKER: every figure (and the vault's DEX Day, which places the steps), or the busy face — never a 0
@@ -957,12 +1004,15 @@ window.DYDash = (function () {
       var nPos = ok("hsN") ? Number(v("hsN")) : 0;
       for (var i = 0; i < nPos; i++) q2("pos" + i, c.holderStaking, iHs, "getPosition", [addr, i]);
       if (c.roiRedemption && ok("hsRoi") && v("hsRoi") > 0n) q2("quote", c.roiRedemption, iRd, "quote", [v("hsRoi")]);
+      // VEST-100-1 PHASE 2: a purchase made by this wallet's Locker counts for the staking-floor bypass
+      if (phase2On() && d.lock && c.dycoinSale) q2("icoL", c.dycoinSale, iSale, "attributionLocked", [d.lock.addr]);
       var mine = (coupons || []).filter(function (x) { return (x.wallet || "").toLowerCase() === String(addr).toLowerCase() && Number(x.deadline) >= d.now; });
       mine.forEach(function (cp, j) { q2("cR" + j, c.dropDesk, iDd, "nonceRedeemed", [cp.nonce]); q2("cC" + j, c.dropDesk, iDd, "nonceCancelled", [cp.nonce]); });
       var stage2 = calls2.length ? W.multicall(calls2) : Promise.resolve([]);
-      var sim = (d.toranaSt && d.toranaSt.s === 0) ? new ethersRef.Contract(c.toranaClaim, TORANA_ABI, rp).claimFor.staticCall(addr, { from: addr }).then(function () { d.toranaCant = false; }, function (e) {
+      var tClaim = phase2On() ? FILE.lockers.claim : c.toranaClaim, tAbi = phase2On() ? TORANA2_ABI : TORANA_ABI, iTc = phase2On() ? I(TORANA2_ABI) : iTk;
+      var sim = (d.toranaSt && d.toranaSt.s === 0) ? new ethersRef.Contract(tClaim, tAbi, rp).claimFor.staticCall(addr, { from: addr }).then(function () { d.toranaCant = false; }, function (e) {
         var name = null;
-        try { name = iTk.parseError(e && (e.data || (e.info && e.info.error && e.info.error.data))).name; } catch (_) {}
+        try { name = iTc.parseError(e && (e.data || (e.info && e.info.error && e.info.error.data))).name; } catch (_) {}
         d.toranaCant = name === "ERC721InvalidReceiver" || (name === null && !!(e && e.code === "CALL_EXCEPTION"));
         if (name === "NotAuthorizedMinter") d.toranaOff = true;   // the master's off switch: offer no button
       }) : Promise.resolve();
@@ -988,6 +1038,7 @@ window.DYDash = (function () {
           } else { d.stakeErr = true; d.rewardErr = true; }
         }
         if (ok2("quote")) d.cashoutUsdt = v2("quote")[0];
+        if (at2.icoL != null && d.isIcoBuyer !== true) d.isIcoBuyer = ok2("icoL") ? (v2("icoL") ? true : d.isIcoBuyer) : null;   // a failed read is never a grant
         // DROP DESK coupon (M-F6): the FIRST live coupon this wallet holds (unredeemed, uncancelled, unexpired)
         d.coupon = null;
         for (var j2 = 0; j2 < mine.length; j2++) if (ok2("cR" + j2) && ok2("cC" + j2) && !v2("cR" + j2) && !v2("cC" + j2)) { d.coupon = mine[j2]; break; }
@@ -1365,6 +1416,23 @@ window.DYDash = (function () {
       });
     });
   }
+  // VEST-100-1 PHASE 2: a purchase into this wallet's locker is the sale's Purchased with the LOCKER as its buyer
+  function lockerPurchaseLogs(provider, c, addr, start, end) {
+    if (!phase2On() || !c.dycoinSale || !data.lock || !data.lock.addr || String(W.state.address || "").toLowerCase() !== String(addr).toLowerCase()) return Promise.resolve([]);
+    var iface = new ethersRef.Interface(SALE_ABI), frag = iface.getEvent("Purchased");
+    var topics = [frag.topicHash, ethersRef.zeroPadValue(data.lock.addr, 32)];
+    var raw = typeof provider.send === "function";
+    var ask = raw ? provider.send("eth_getLogs", [{ address: c.dycoinSale, topics: topics, fromBlock: ethersRef.toQuantity(start), toBlock: ethersRef.toQuantity(end) }])
+                  : provider.getLogs({ address: c.dycoinSale, topics: topics, fromBlock: start, toBlock: end });
+    return ask.then(function (logs) {
+      return (logs || []).map(function (lg) {
+        var v = iface.parseLog({ topics: lg.topics, data: lg.data }).args.dycOut;
+        var ts = null; try { if (lg.blockTimestamp != null) ts = Number(BigInt(lg.blockTimestamp)); } catch (x) { ts = null; }
+        return { blockNumber: Number(lg.blockNumber), transactionHash: lg.transactionHash, args: { amount: v }, blockTimestamp: ts,
+          __row: function () { return { type: LOCKER_COPY.subLocker, ic: "vesting", details: lcopy(LOCKER_COPY.feedIn, { amount: fmt(v) }), amt: fmt(v) + " DYC" }; } };
+      });
+    });
+  }
   function scanRange(provider, c, addr, from, to, evs) {
     var parts = feedFilterParts(c);
     if (!parts.length) return Promise.resolve(from);
@@ -1400,7 +1468,8 @@ window.DYDash = (function () {
             out.push({ blockNumber: Number(lg.blockNumber), transactionHash: lg.transactionHash, args: parsed.args, __row: k.row, blockTimestamp: ts });
           });
           if (!lockersOn()) return out;
-          return lockerReleaseLogs(provider, c, addr, start, end).then(function (rel) { return out.concat(rel); });   // VEST-100-1
+          return Promise.all([lockerReleaseLogs(provider, c, addr, start, end), lockerPurchaseLogs(provider, c, addr, start, end)])
+            .then(function (rel) { return out.concat(rel[0], rel[1]); });   // VEST-100-1 (phase 2: the purchases into the locker)
         });
       },
     };
@@ -1978,7 +2047,7 @@ window.DYDash = (function () {
     if (!panel || !host) return;
     var c = cfg(), st = data && data.toranaSt, me = W.state && W.state.address;
     var h = "";
-    if (c.toranaClaim && isConnected() && st) {
+    if ((c.toranaClaim || phase2On()) && isConnected() && st) {
       if (st.s === 0 && !data.toranaOff) {
         if (data.toranaCant) h = "<p class='win-note' id='torana-cant'>" + esc(T_CANT) + "</p>";
         else if (toranaRecent(me)) h = "<p class='win-note' id='torana-onway'>" + esc(T_ON_WAY) + "</p>";
@@ -1995,7 +2064,7 @@ window.DYDash = (function () {
   function actClaimTorana() {
     var c = cfg(), me = W.state.address;
     runAction({
-      contractAddr: c.toranaClaim, abi: TORANA_ABI, gas: GAS.toranaClaim,
+      contractAddr: phase2On() ? FILE.lockers.claim : c.toranaClaim, abi: phase2On() ? TORANA2_ABI : TORANA_ABI, gas: GAS.toranaClaim,
       simFn: function (k) { return k.claimFor.staticCall(me); },
       sendFn: function (k, o) { return k.claimFor(me, o); },
       title: T_CLAIM,
@@ -2309,6 +2378,7 @@ window.DYDash = (function () {
           var isPresale = round === 1;
           buyState.price = isPresale ? r[1] : r[2];
           chip.innerHTML = "<span class='buy-round " + (isPresale ? "presale" : "public") + "'>" + (isPresale ? "PRESALE @ $0.008" : "PUBLIC @ $0.010") + "</span>";
+          if (phase2On()) return renderLockerBuy(b, isPresale, me);   // VEST-100-1 PHASE 2: the buy goes through the factory
           if (!isPresale) { renderCalculator(b, false); return; }   // the public round needs no voucher
           // a wallet whose pass is already held goes straight back to the calculator — no "Preparing" flash on a re-draw
           if (!cachedVoucher(me)) b.innerHTML = "<div class='notlive' id='buy-preparing'>" + BUY_COPY.preparing + "</div>";
@@ -2321,6 +2391,78 @@ window.DYDash = (function () {
           });
         });
     }).catch(function () { scheduleReadRetry(); b.innerHTML = "<div class='notlive'>" + netMsg() + "</div>"; wireReadRetry(); });
+  }
+
+  // ── VEST-100-1 PHASE 2 — THE BUY INTO THE BUYER'S OWN LOCKER (both switches on) ──
+  // The pass comes from the approval bot for the WALLET and is signed for its Locker: the reply is {wallet, locker, sig}.
+  // Before it is used, the Locker in the reply must equal the Locker the FACTORY reports for this wallet. It is kept under a
+  // key that names that Locker; the old per-wallet pass, the published pass list and its mirror are never read on this road.
+  function eqA(a, b) { return !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase(); }
+  function cachedLockerPass(me, locker) {
+    try { var v = JSON.parse(localStorage.getItem(lockerPassKey(locker)) || "null");
+      return v && v.sig && eqA(v.wallet, me) && eqA(v.locker, locker) ? v : null; } catch (e) { return null; }
+  }
+  var lpInflight = {};
+  function loadLockerPass(me, locker) {
+    var hit = cachedLockerPass(me, locker);
+    if (hit) return Promise.resolve({ state: "ok", v: hit });
+    var key = String(locker).toLowerCase();
+    if (lpInflight[key]) return lpInflight[key];
+    var url = cfg().presaleVoucherUrl;
+    var ask = !url ? Promise.resolve({ state: "unavailable" }) :
+      fetch(url, { method: "POST", mode: "cors", cache: "no-store", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: me }) })
+        .then(function (r) {
+          if (r.status === 403) return { state: "refused" };
+          if (!r.ok) throw new Error("pass " + r.status);
+          return r.json().then(function (j) {
+            if (!j || !j.sig || !eqA(j.wallet, me)) throw new Error("pass shape");
+            if (!eqA(j.locker, locker)) return { state: "mismatch" };   // THE PASS CHECK: never a pass for another address
+            var v = { wallet: j.wallet, locker: j.locker, sig: j.sig };
+            try { localStorage.setItem(lockerPassKey(locker), JSON.stringify(v)); } catch (e) {}
+            return { state: "ok", v: v };
+          });
+        }).catch(function () { return { state: "unavailable" }; });   // no fallback on this road: nothing else is read
+    lpInflight[key] = ask.then(function (r) { delete lpInflight[key]; return r; });
+    return lpInflight[key];
+  }
+  // the Locker the factory reports, and this round's room under the combined limit (the wallet's spend + its Locker's)
+  function lockerBuyPrep(me) {
+    var c = cfg(), rp = readProvider();
+    var known = (data && data.lock && data.lock.addr && W.state.address === me) ? Promise.resolve(data.lock.addr)
+      : new ethersRef.Contract(lockerFactory(), LOCKER_ABI, rp).lockerOf(me);
+    return known.then(function (locker) {
+      var sl = new ethersRef.Contract(c.dycoinSale, SALE_LIMIT_ABI, rp), pre = buyState.round === 1;
+      return Promise.all([pre ? sl.presaleSpentUsdE18(me) : sl.publicSpentUsdE18(me), pre ? sl.presaleSpentUsdE18(locker) : sl.publicSpentUsdE18(locker),
+        pre ? sl.presaleMaxUsdE18() : sl.publicMaxUsdE18()]).then(function (r) {
+        var used = r[0] + r[1];
+        return { me: me, locker: ethersRef.getAddress(locker), room: r[2] > used ? r[2] - used : 0n, max: r[2] };
+      });
+    });
+  }
+  function renderLockerBuy(b, isPresale, me) {
+    var held = buyState.lk && buyState.lk.me === me && buyState.voucher && cachedLockerPass(me, buyState.lk.locker);
+    if (isPresale && !held) b.innerHTML = "<div class='notlive' id='buy-preparing'>" + BUY_COPY.preparing + "</div>";
+    return lockerBuyPrep(me).then(function (lk) {
+      if (!isConnected() || W.state.address !== me) return;
+      buyState.lk = lk;
+      if (!isPresale) { buyState.voucher = { wallet: me, locker: lk.locker, sig: "0x" }; renderCalculator(b, false); return; }   // the public round needs no pass
+      return loadLockerPass(me, lk.locker).then(function (v) {
+        if (!isConnected() || W.state.address !== me) return;
+        if (v.state === "ok") { buyState.voucher = v.v; renderCalculator(b, true); return; }
+        if (v.state === "refused") { b.innerHTML = "<div class='notlive' id='buy-refused'>" + BUY_COPY.refused + "</div>"; return; }
+        b.innerHTML = "<div class='notlive' id='buy-unreachable'>" + (v.state === "mismatch" ? LOCKER_BUY_MORE.passMismatch : BUY_COPY.unreachable) + "</div><button class='btn-g' id='buy-retry'>Try again</button>";
+        $("buy-retry").onclick = function () { renderBuy(); };
+      });
+    });
+  }
+  function usdFloor2(e18) { var cents = BigInt(e18) / 10000000000000000n; return (Number(cents) / 100).toFixed(2); }
+  function roomLine(room) { return room === 0n ? LOCKER_BUY_MORE.roomNone : lcopy(LOCKER_BUY_MORE.roomLeft, { left: usdFloor2(room) }); }
+  function lockerErr(e) {
+    if (!phase2On()) return null;
+    var data_ = e && (e.data || (e.info && e.info.error && e.info.error.data) || (e.error && e.error.data));
+    var name = null;
+    try { name = new ethersRef.Interface(LOCKER_ABI.concat(["error NotAllowlisted()", "error UnknownAsset()"])).parseError(data_).name; } catch (x) { name = null; }
+    return name && LOCKER_ERR_PLAIN[name] ? LOCKER_ERR_PLAIN[name] : null;
   }
 
   // the coin switch — the store's pattern: "Pay with" and one chip per coin; the chip pressed is the coin the tap charges
@@ -2347,19 +2489,21 @@ window.DYDash = (function () {
       coinSwitch() +
       "<label class='fld'>Amount in (" + coin.label + ")</label>" +
       "<div class='buy-calc'><input class='txt' id='buy-amt' inputmode='decimal' placeholder='100' /><span class='buy-out'>You receive <b id='buy-dyc'>—</b> DYC</span></div>" +
-      "<div class='split-preview'>" +
-      "<div class='split liq'><div class='sl'>15% Liquid</div><div class='sv' id='split-liq'>—</div><div class='su'>DYC to your wallet now</div></div>" +
-      "<div class='split ves'><div class='sl'>85% Vesting</div><div class='sv' id='split-ves'>—</div><div class='su'>DYC into vesting</div></div>" +
-      "</div>" +
+      (phase2On()
+        ? "<div class='split-preview'><div class='split ves lock-all' style='grid-column:1 / -1;flex:1'><div class='sl'>" + LOCKER_BUY_COPY.headline + "</div><div class='sv' id='split-lock'>—</div></div></div>"
+        : "<div class='split-preview'>" +
+          "<div class='split liq'><div class='sl'>15% Liquid</div><div class='sv' id='split-liq'>—</div><div class='su'>DYC to your wallet now</div></div>" +
+          "<div class='split ves'><div class='sl'>85% Vesting</div><div class='sv' id='split-ves'>—</div><div class='su'>DYC into vesting</div></div>" +
+          "</div>") +
       "<div class='buy-min' id='buy-min'></div>" +
       "<button class='btn-g btn-p btn-block' id='buy-go'>Buy DYC</button>" +
-      "<div class='buy-narrate'>Your wallet will ask you to approve " + coin.label + " (only if needed), then to buy — 15% lands in your wallet, 85% into vesting.</div>";
+      (phase2On() ? "<div class='buy-narrate' style='color:var(--parchment)'>" : "<div class='buy-narrate'>") + (phase2On() ? LOCKER_BUY_COPY.detail : "Your wallet will ask you to approve " + coin.label + " (only if needed), then to buy — 15% lands in your wallet, 85% into vesting.") + "</div>";
     Array.prototype.forEach.call(b.querySelectorAll(".buy-coin-chip"), function (chipEl) {
       chipEl.onclick = function () { buyState.coin = chipEl.getAttribute("data-coin"); renderCalculator(b, isPresale); };
     });
     var inp = $("buy-amt");
     inp.oninput = function () { buyState.amt = inp.value; updateCalc(); };
-    $("buy-go").onclick = freshThen(buyFlow);
+    $("buy-go").onclick = freshThen(phase2On() ? lockerBuyFlow : buyFlow);
     if (buyState.amt) inp.value = buyState.amt;
     if (typing) { try { inp.focus(); if (caret[0] != null) inp.setSelectionRange(caret[0], caret[1]); } catch (e) {} }
     updateCalc();
@@ -2373,16 +2517,18 @@ window.DYDash = (function () {
       var d = price > 0n ? (usdE18 * 1000000000000000000n) / price : 0n;
       dyc = fmt(d); liq = fmt((d * 1500n) / 10000n); ves = fmt(d - (d * 1500n) / 10000n); ok = true;
     } catch (e) {}
-    if ($("buy-dyc")) { $("buy-dyc").textContent = dyc; $("split-liq").textContent = liq; $("split-ves").textContent = ves; }
+    if ($("buy-dyc")) { $("buy-dyc").textContent = dyc; if ($("split-lock")) $("split-lock").textContent = dyc; else { $("split-liq").textContent = liq; $("split-ves").textContent = ves; } }
     // M-F4 defect 1: page-side minimum-purchase floor (100, in the coin chosen — both are 6-decimal dollars)
     var go = $("buy-go"), min = $("buy-min");
     if (go && min) {
       var below = !ok || usdt < MIN_BUY_USDT;
       var empty = !raw || !raw.trim();
-      go.disabled = below;
-      go.style.opacity = below ? "0.5" : "1";
-      go.style.cursor = below ? "not-allowed" : "pointer";
-      min.textContent = (below && !empty) ? "Minimum purchase is 100 " + buyCoin().label + "." : "";
+      // VEST-100-1 PHASE 2 — the combined limit: this round's room for the wallet and its Locker together
+      var over = phase2On() && buyState.lk && ok && usdt * 1000000000000n > buyState.lk.room;
+      go.disabled = below || over;
+      go.style.opacity = (below || over) ? "0.5" : "1";
+      go.style.cursor = (below || over) ? "not-allowed" : "pointer";
+      min.textContent = (below && !empty) ? "Minimum purchase is 100 " + buyCoin().label + "." : over ? roomLine(buyState.lk.room) : "";
     }
   }
   function gasOv(fo, gas) {
@@ -2398,7 +2544,7 @@ window.DYDash = (function () {
   // shows the fallback line and the wallet is asked anyway (MetaMask can pay the fee in the coin). A failed POL read
   // is not a refusal either: the road goes on exactly as before.
   function beforeApprove(ctx) {
-    var need = (BigInt(ctx.needApprove ? GAS.approve : 0) + BigInt(GAS.buy)) * BigInt((ctx.fo && ctx.fo.maxFeePerGas) || 0);
+    var need = (BigInt(ctx.needApprove ? GAS.approve : 0) + BigInt(ctx.buyGas || GAS.buy)) * BigInt((ctx.fo && ctx.fo.maxFeePerGas) || 0);
     return W.readProvider().getBalance(ctx.me).then(function (pol) {
       if (pol >= need) return;
       pending(true, "Network fee");
@@ -2472,6 +2618,66 @@ window.DYDash = (function () {
     }).catch(function (e) { if (e === "stop") return; buyFailed(e, snap); });   // STORE-LOAD-1: the chain says why
   }
 
+  // VEST-100-1 PHASE 2 — "Buy DYC" through the factory: approve the FACTORY for the exact amount (only if needed), simulate,
+  // then LockerFactory.buyWithStable. 100% lands in the buyer's own Locker. No POL road.
+  function lockerBuyFlow() {
+    var c = cfg(), amt, coin = buyCoin(), F = lockerFactory(), lk = buyState.lk;
+    try { amt = ethersRef.parseUnits(($("buy-amt").value || "").trim().replace(/,/g, ""), 6); if (amt <= 0n) throw 0; }
+    catch (e) { failBox("Enter a positive " + coin.label + " amount."); return; }
+    if (amt < MIN_BUY_USDT) { failBox("Minimum purchase is 100 " + coin.label + "."); return; }
+    var me = W.state.address;
+    // the pass check again, at the moment of the buy: the pass and the Locker are this wallet's, as the factory reports
+    if (!lk || lk.me !== me || !buyState.voucher || !eqA(buyState.voucher.locker, lk.locker) || !eqA(buyState.voucher.wallet, me)) { failBox(LOCKER_BUY_MORE.passMismatch); return; }
+    if (amt * 1000000000000n > lk.room) { failBox(roomLine(lk.room)); return; }
+    var sig = buyState.round === 1 ? buyState.voucher.sig : "0x";
+    var snap = null;
+    withEthers().then(function () {
+      var provider = new ethersRef.BrowserProvider(window.ethereum);
+      return provider.getSigner().then(function (signer) {
+        var tok = new ethersRef.Contract(coin.addr, ERC20_ABI, signer);
+        var fac = new ethersRef.Contract(F, LOCKER_ABI, signer);
+        return tok.balanceOf(me).then(function (bal) {
+          if (bal < amt) { failBox("You need " + fmt(amt, 6) + " " + coin.label + " but have " + fmt(bal, 6) + ". Add " + coin.label + " and try again."); throw "stop"; }
+          snap = { me: me, coin: coin, bal: bal, granted: null, target: lk.locker };
+          return (c.vestingVault ? new ethersRef.Contract(c.vestingVault, VEST_ABI, readProvider()).grantedTo(lk.locker).then(function (g) { snap.granted = g; }, function () {}) : Promise.resolve())
+            .then(function () { return tok.allowance(me, F); });
+        }).then(function (allow) {
+          var needApprove = allow < amt;
+          return feeOverrides(provider).then(function (fo) {
+            var nSteps = (needApprove ? 1 : 0) + 1, step = 0;
+            var chain = beforeApprove({ me: me, coin: coin, amt: amt, needApprove: needApprove, fo: fo, buyGas: GAS_LOCKER_BUY });
+            if (needApprove) {
+              chain = chain.then(function () {
+                step++; pending(true, "Step " + step + " of " + nSteps + " — Approve " + coin.label);
+                $("ov-pending-msg").textContent = "Your wallet will ask to approve " + fmt(amt, 6) + " " + coin.label + " so the sale can take your payment. No DYC moves yet.";
+                return tok.approve.staticCall(F, amt).then(function () {   // the EXACT amount — never more
+                  return tok.approve(F, amt, gasOv(fo, GAS.approve)).then(function (tx) { return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS); });
+                });
+              });
+            }
+            chain = chain.then(function () {
+              step++; pending(true, "Step " + step + " of " + nSteps + " — Buy DYC");
+              $("ov-pending-msg").textContent = "Your wallet will ask to buy. You pay " + fmt(amt, 6) + " " + coin.label + ". " + LOCKER_BUY_COPY.detail;
+              return fac.buyWithStable.staticCall(coin.addr, amt, sig).then(function () {
+                return fac.buyWithStable(coin.addr, amt, sig, gasOv(fo, GAS_LOCKER_BUY)).then(function (tx) {
+                  persistPending(tx.hash, "Purchase", me);
+                  return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS).then(function (rc) {
+                    buyState.lastTx = tx.hash;
+                    var dycOut = buyState.price > 0n ? (amt * 1000000000000n * 1000000000000000000n) / buyState.price : 0n;
+                    pushOptimistic({ block: rc ? Number(rc.blockNumber) : 0, type: LOCKER_COPY.subLocker, ic: "vesting", details: lcopy(LOCKER_COPY.feedIn, { amount: fmt(dycOut) }), amt: fmt(dycOut) + " DYC", hash: tx.hash });
+                    clearPending(tx.hash);
+                    return rc;
+                  });
+                });
+              });
+            });
+            return chain.then(function () { pending(false); buyState.done = me; renderAfterBuy(); refresh(); toast("Purchase complete — DYC bought.", buyState.lastTx); });
+          });
+        });
+      });
+    }).catch(function (e) { if (e === "stop") return; buyFailed(e, snap); });
+  }
+
   // STORE-LOAD-1 — A FAILED BUY, EXPLAINED FROM THE CHAIN. Two tabs buying from one wallet at once, or a buy that lost a
   // race, fail with errors no page can parse ("could not coalesce error"). So: a declined signature says so; then the
   // chain is asked — did this wallet's vesting grow (a purchase from it just went through)? is the round sold out? — and
@@ -2483,7 +2689,7 @@ window.DYDash = (function () {
     // (the "again" pass, 2.5 s later) the read road
     var c = cfg(), p = (!again && window.ethereum) ? new ethersRef.BrowserProvider(window.ethereum) : readProvider();
     var reads = [
-      snap && snap.granted != null && c.vestingVault ? new ethersRef.Contract(c.vestingVault, VEST_ABI, p).grantedTo(snap.me).catch(function () { return null; }) : Promise.resolve(null),
+      snap && snap.granted != null && c.vestingVault ? new ethersRef.Contract(c.vestingVault, VEST_ABI, p).grantedTo(snap.target || snap.me).catch(function () { return null; }) : Promise.resolve(null),
       new ethersRef.Contract(c.dycoinSale, SALE_ABI, p).currentRound().catch(function () { return null; }),
       new ethersRef.Contract(c.dycoinSale, SALE_ABI, p).presaleSold().catch(function () { return null; }),
       new ethersRef.Contract(c.dycoinSale, SALE_ABI, p).presaleCap().catch(function () { return null; }),
@@ -2493,7 +2699,7 @@ window.DYDash = (function () {
       if (r[0] != null && r[0] > snap.granted) { failBox(BUY_COPY.justBought); return; }
       if (r[1] != null && Number(r[1]) === 1 && r[2] != null && r[3] != null && r[2] >= r[3]) { failBox(ERR_PLAIN.PresaleSoldOut); return; }
       if (!again) { setTimeout(function () { buyFailed(e, snap, true); }, 2500); return; }   // nothing yet: once more, later
-      var d = decodeErr(e, "buy");
+      var d = lockerErr(e) || decodeErr(e, "buy");   // VEST-100-1 PHASE 2: the factory's refusals first (ruled words)
       if (d) { failBox(d); return; }
       failBox(r[4] != null && snap && r[4] === snap.bal ? BUY_COPY.notTaken : BUY_COPY.checkFirst);
     });
@@ -2503,8 +2709,9 @@ window.DYDash = (function () {
   function renderAfterBuy() {
     var b = $("buy-body"), c = cfg();
     if (!b) return;
+    var p2 = phase2On();   // VEST-100-1 PHASE 2: no staking offer — a Locker's coins are schedule only (ruling 7)
     b.innerHTML = "<div class='buy-ok' id='buy-done'>Purchase complete — DYC bought.</div>" +
-      (c.holderStaking
+      (c.holderStaking && !p2
         ? "<div class='buy-narrate' style='margin-top:10px'>Optional: activate staking — your vesting DYC starts earning 0.40%/day.</div>" +
           "<button class='btn-g btn-p btn-block' id='buy-stake' style='margin-top:8px'>Activate staking</button>"
         : "") +
@@ -2512,10 +2719,18 @@ window.DYDash = (function () {
     $("buy-again").onclick = function () { buyState.done = null; renderBuy(); };
     if ($("buy-stake")) $("buy-stake").onclick = freshThen(actStakeAfterBuy);
     // TORANA-AUTO-1 — the Torana line under the purchase: S1 when this buy qualified, S2 with the amount still missing
-    if (c.toranaClaim && W.state && W.state.address) {
+    if ((c.toranaClaim || p2) && W.state && W.state.address) {
       var me = W.state.address;
       try { localStorage.setItem(toranaBoughtKey(me), String(Date.now())); } catch (_) {}
-      withEthers().then(function () { return new ethersRef.Contract(c.toranaClaim, TORANA_ABI, readProvider()).status(me); }).then(function (r) {
+      withEthers().then(function () {
+        if (!p2) return new ethersRef.Contract(c.toranaClaim, TORANA_ABI, readProvider()).status(me);
+        // PHASE 2: the NEW claim's own checks — wallet + Locker spend, claimed here or from the old claim, a Torana held
+        var rp = readProvider(), k = new ethersRef.Contract(FILE.lockers.claim, TORANA2_ABI, rp), T100 = 100n * 10n ** 18n;
+        return Promise.all([k.spentUsdE18(me), k.claimed(me), c.toranaClaim ? new ethersRef.Contract(c.toranaClaim, ["function claimed(address) view returns (bool)"], rp).claimed(me) : false,
+          c.accessNFT ? new ethersRef.Contract(c.accessNFT, ["function balanceOf(address) view returns (uint256)"], rp).balanceOf(me) : 0n]).then(function (q) {
+          return q[1] || q[2] ? [2, q[0], 0n] : q[3] > 0n ? [3, q[0], 0n] : q[0] < T100 ? [1, q[0], T100 - q[0]] : [0, q[0], 0n];
+        });
+      }).then(function (r) {
         var s = Number(r[0]), line = s === 0 ? T_ON_WAY : (s === 1 && r[1] > 0n ? T_MORE(usdCeil2(r[2])) : null);
         var done = $("buy-done");
         if (line && done && !$("buy-torana")) {
@@ -2728,5 +2943,5 @@ window.DYDash = (function () {
     refresh();
   }
 
-  return { mount: mount, _cfg: cfg, _refresh: refresh, _decodeErr: decodeErr };
+  return { mount: mount, _cfg: cfg, _refresh: refresh, _decodeErr: decodeErr, _isIcoBuyer: function () { return data ? data.isIcoBuyer : undefined; } };
 })();

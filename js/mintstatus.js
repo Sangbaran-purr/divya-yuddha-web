@@ -94,8 +94,65 @@ window.DYMintStatus = (function () {
     }
   }
 
+  // VEST-100-1 PHASE 2 (owner rulings 2026-11-30) — portal purchases into lockers: its own switch inside the lockers block
+  // (phase 1 on AND `buy` true AND the new Torana claim AND the go-live date set). On, the Mint says what a NEW purchase is:
+  //   • the Vesting term's 15% / 85% sentence is REPLACED by the ruled sentence ([date] = mf-config.js lockers.buyFrom);
+  //   • every line that says vested coin earns staking rewards once activated is REMOVED (owner's ruling — not reworded):
+  //     the "It Earns, Once Woken" card, Station IV ("Wake It"), and the Vesting term's activation note;
+  //   • two sentences that would be false for a new purchase are REMOVED, no word added: Station III's "vested to your
+  //     address" sentence, and the ladder's "four stations" count (three remain).
+  //   • Station III gains the ruled sentence in place of the removed one; the two remaining coin cards fill their row.
+  // Off (or phase 1 alone), nothing here runs. The ruled words: docs/DASHBOARD_DESIGN_v1.md §16 → this block (copyproof LKP3, LKP6).
+  var PHASE2_MINT_COPY = {
+    // owner ruling 2026-11-30: Station III's sentence with phase 2 on, in place of the removed "vested to your address" one
+    stationIII: "Connect, confirm, and the coin is yours — held for you in your own locker on Polygon.",
+    vesting: "Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.",
+  };
+  var MINT_RETIRED = {   // the exact pieces phase 2 removes (pinned so a rewording of the page cannot slip one past)
+    earnsCard: "It Earns, Once Woken",
+    stationIV: "Wake It",
+    vestingNote: "Vested coin earns only after activation",
+    stationIII: "Connect, confirm, and the coin is yours — vested to your address on Polygon. ",
+    stations: "four stations · ",
+  };
+  function phase2On() { var L = mf().lockers; return lockersOn() && L.buy === true && !!L.claim && typeof L.buyFrom === "string" && L.buyFrom.trim() !== ""; }
+  function phase2() {
+    if (!phase2On()) return;
+    var date = mf().lockers.buyFrom.trim();
+    var rows = document.querySelectorAll(".terms .trow");
+    for (var i = 0; i < rows.length; i++) {
+      var k = rows[i].querySelector(".k"), v = rows[i].querySelector(".v");
+      if (!k || !v || k.textContent.trim() !== "Vesting") continue;
+      var first = v.firstChild;
+      if (first && first.nodeType === 3 && /15% of each purchase arrives liquid/.test(first.nodeValue)) first.nodeValue = PHASE2_MINT_COPY.vesting.split("[date]").join(date);
+      var small = v.querySelector("small");
+      if (small && small.textContent.indexOf(MINT_RETIRED.vestingNote) === 0) small.parentNode.removeChild(small);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll(".uses .use"), function (u) {
+      var h = u.querySelector("h3"); if (h && h.textContent.trim() === MINT_RETIRED.earnsCard) u.parentNode.removeChild(u);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#rite .rung"), function (r) {
+      var h = r.querySelector("h3");
+      if (h && h.firstChild && String(h.firstChild.nodeValue || "").trim() === MINT_RETIRED.stationIV) { r.parentNode.removeChild(r); return; }
+      Array.prototype.forEach.call(r.querySelectorAll("p"), function (p) {
+        var t = p.firstChild; if (t && t.nodeType === 3 && t.nodeValue.indexOf(MINT_RETIRED.stationIII) === 0) t.nodeValue = PHASE2_MINT_COPY.stationIII + " " + t.nodeValue.slice(MINT_RETIRED.stationIII.length);
+      });
+    });
+    // the two remaining coin cards fill their row evenly on desktop (the page's own rule keeps one column under 821 px)
+    var uses = document.querySelector(".mint-body .uses") || document.querySelector(".uses");
+    if (uses && !document.getElementById("mint-uses-two")) {
+      var st = document.createElement("style"); st.id = "mint-uses-two";
+      st.textContent = "@media (min-width:821px){.mint-body .uses.uses-two,.uses.uses-two{grid-template-columns:repeat(2,1fr)}}";
+      document.head.appendChild(st);
+      uses.className += " uses-two";
+    }
+    var kick = document.querySelector("#rite .kicker");
+    if (kick && kick.textContent.indexOf(MINT_RETIRED.stations) === 0) kick.textContent = kick.textContent.slice(MINT_RETIRED.stations.length);
+  }
+
   function mount() {
     try { lockerNote(); } catch (e) { /* the page stands as it is */ }
+    try { phase2(); } catch (e) { /* the page stands as it is */ }
     return readSale().then(paint, function () { /* the static fallback stands */ });
   }
   return { mount: mount, _paint: paint, _usd: usd, SEL: SEL };

@@ -19,7 +19,7 @@ const PICK = ARGS.filter(function (a) { return a.indexOf("--") !== 0; });
 
 // name → file. copyproof is already committed under mp/ and needs no chain; it runs first and fastest.
 const SUITES = [
-  { name: "copyproof",     file: path.join(H.SITE, "mp", "copyproof.js"), chain: false, expect: 521 },   // VEST-100-1 +50 (phase 1 ruling 5a: LKM1 the Mint sentence doc+code, LKM2 not in mint.html; part 3b: LKA2 the no-checksum warning doc+code; part 3: LKR3–5 the report labels doc+code, LKA1 the panel warning doc+code; part 2: LKR1 report line doc+code, LKR2 schedule-only; §16 LOCKERS: 13 lines doc+code, 3 errors doc+code, LK15 schedule-only, LK16 retired lines; 2026-11-27 wording change)
+  { name: "copyproof",     file: path.join(H.SITE, "mp", "copyproof.js"), chain: false, expect: 548 },   // VEST-100-1 +77 (phase 2 part 2: LKP1–4 + LKP6–14 the ruled lines doc+code, LKP5 schedule-only; phase 1 ruling 5a: LKM1 the Mint sentence doc+code, LKM2 not in mint.html; part 3b: LKA2 the no-checksum warning doc+code; part 3: LKR3–5 the report labels doc+code, LKA1 the panel warning doc+code; part 2: LKR1 report line doc+code, LKR2 schedule-only; §16 LOCKERS: 13 lines doc+code, 3 errors doc+code, LK15 schedule-only, LK16 retired lines; 2026-11-27 wording change)
   { name: "p4",            file: path.join(__dirname, "suites", "p4.js"), chain: true, expect: 7 },
   { name: "p8rig",         file: path.join(__dirname, "suites", "p8rig.js"), chain: true, expect: 7 },
   { name: "p7dom",         file: path.join(__dirname, "suites", "p7dom.js"), chain: true, expect: 4 },
@@ -66,7 +66,7 @@ const SUITES = [
   { name: "storereads",    file: path.join(__dirname, "suites", "storereads.js"), chain: true, expect: 16 },   // STORE-READS-1: the store's read budget (≤3 wallet-less, ≤6 connected), no grid re-read on connect, the purchase's fresh read
   { name: "dashreads",     file: path.join(__dirname, "suites", "dashreads.js"), chain: true, expect: 23, capMs: 600000 },   // DASH-READS-1: the dashboard's cards in ≤6 calls / ≤3 HTTP (was ~32/~32), 0 wallet-less, no re-read on a wallet event, a fresh read before every action
   { name: "halllimit",     file: path.join(__dirname, "suites", "halllimit.js"), chain: true, expect: 8 },
-  { name: "siteaudit",     file: path.join(__dirname, "suites", "siteaudit.js"), chain: false, expect: 39 },   // VEST-100-1 ruling 5a: +5 (MK1–MK5 the Mint locker sentence)
+  { name: "siteaudit",     file: path.join(__dirname, "suites", "siteaudit.js"), chain: false, expect: 48 },   // VEST-100-1 ruling 5a: +5 (MK1–MK5 the Mint locker sentence) · phase 2 part 2: +9 (MK6–MK14 the Mint in three states, Station III, the two-card row)
   { name: "linkhome",      file: path.join(__dirname, "suites", "linkhome.js"), chain: false, expect: 11 },
   { name: "growcount",     file: path.join(__dirname, "suites", "growcount.js"), chain: false, expect: 34 },   // GROW-COUNT-1: the player counter (site side) — the id, first touch, the events, the outbox, one id across the game copy's shim, the hooks, the owner pages, the links (8 breakages)   // LINK-HOME-1: no shipped page links a player to *.github.io; the Back buttons go to the site's /game/
   { name: "landingcopy",   file: path.join(__dirname, "suites", "landingcopy.js"), chain: false, expect: 38 },   // GROWTH-1: the landing, every share preview and the game copy's nudge lines carry no crypto/token/DYC/NFT/wallet/earn/prize/price word (8 breakages); SHARE-2: /challenge/ (its ruled preview, the forward keeping every tag) and the game copy's share row (+6); SHARE-3: the share panel (B15, +1)
@@ -111,6 +111,7 @@ const SUITES = [
   // master, a stranger and no wallet; the gate on factory.master(); every refusal and the contract warning; the confirm
   // screen; simulate → sign → simulate → sign with the exact approval; the allowance back to 0; the batch limit; read-back.
   { name: "vesteddrop",    file: path.join(__dirname, "suites", "vesteddrop.js"), chain: true, expect: 72, capMs: 900000 },
+  { name: "lockerbuy",     file: path.join(__dirname, "suites", "lockerbuy.js"), chain: true, expect: 40, capMs: 1200000 },   // VEST-100-1 phase 2 part 2: the three states, the buy into the locker, the report, 4 planted bugs
 ];
 
 function freePort() {
