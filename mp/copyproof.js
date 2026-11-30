@@ -691,6 +691,16 @@ for (const [tag, line] of LK_ADM) {
   ok(tag + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(line)), line);
   ok(tag + " — carried verbatim by admin.js (VD_COPY)", VD_BLOCK.indexOf(JSON.stringify(line)) >= 0, line);
 }
+// VEST-100-1 phase 1 — the Mint's one locker sentence (owner ruling 5a, 2026-11-30): §16 → js/mintstatus.js LOCKER_MINT_COPY
+const LK_MINT = [["LKM1 mint vesting", "Coins delivered for payments made outside the portal are locked in full and released in 24 months from exchange listing."]];
+const MINT_JS = fs.readFileSync(path.resolve(__dirname, "..", "js", "mintstatus.js"), "utf8");
+const LKM_BLOCK = (MINT_JS.split("var LOCKER_MINT_COPY = {")[1] || "").split("};")[0];
+for (const [tag, line] of LK_MINT) {
+  ok(tag + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(line)), line);
+  ok(tag + " — carried verbatim by mintstatus.js (LOCKER_MINT_COPY)", LKM_BLOCK.indexOf(JSON.stringify(line)) >= 0, line);
+}
+ok("LKM2 · the Mint's locker sentence is not in mint.html itself (it is added only with the switch on)",
+   fs.readFileSync(path.resolve(__dirname, "..", "mint.html"), "utf8").indexOf(LK_MINT[0][1]) < 0);
 ok("LKR2 · schedule only: the report's locker block speaks of no rewards, earning, staking or ROI",
    LKR_BLOCK.length > 0 && !/reward|earn|stak|ROI|Activate|%/i.test(LKR_BLOCK.replace(/\/\/[^\n]*/g, "")));
 ok("LK15 · schedule only: no locker word speaks of rewards, earning, staking or Activate (ruling 7)",
@@ -749,6 +759,6 @@ ok("SR4 · the USD card and the bundle + top-up roads stop on a moved price with
 ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve and buy) and stops on a moved price",
    (STORE.match(/freshCardThen\(btn, msg, row, function \(\) \{ do(ApproveThenSwap|Buy)\(/g) || []).length >= 3 && /stop = PRICE_CHANGED/.test(STORE));
 
-const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + RR_LAW.length + SR_LAW.length;
+const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + RR_LAW.length + SR_LAW.length;
 console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail) + " (" + RULED_ALL + " ruled lines × doc+code across EIGHT pairs, + " + (pass + fail - RULED_ALL * 2) + " structural)");
 process.exit(fail === 0 ? 0 : 1);

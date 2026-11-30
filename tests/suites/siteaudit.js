@@ -81,6 +81,56 @@ async function run() {
     ok("MN5 · nothing about the sale round or its price is hard-coded in the Mint's HTML (the cash-out desk's own 0.010 is a different rate)",
        !/\$0\.0|presale open|public sale open|announced at sale-open/i.test(R("mint.html").replace(/<!--[\s\S]*?-->/g, "")));
   }
+  // ═══ MK · THE MINT'S LOCKER SENTENCE (VEST-100-1 ruling 5a, 2026-11-30) — only with the lockers switch on ═══
+  console.log("\n── MK · the Mint's locker sentence: off is off, on adds exactly one sentence ──");
+  {
+    const { execSync } = require("child_process");
+    const HEADF = (f) => execSync("git show HEAD:" + f, { cwd: SITE, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    const LINE = "Coins delivered for payments made outside the portal are locked in full and released in 24 months from exchange listing.";
+    const FACT = "0x1111111111111111111111111111111111111111";
+    // one Mint page from the given sources; `lockers` (when given) replaces mf-config.js's block before the page script runs
+    const mk = async (src, lockers, mounts) => {
+      const dom = new JSDOM(`<!doctype html><body>${body(src.html)}</body>`, { url: "https://divyayuddha.games/mint.html", runScripts: "outside-only" });
+      const w = dom.window, reqs = [];
+      w.fetch = function (u, init) {
+        reqs.push(u + " " + init.body);
+        const d = JSON.parse(init.body).params[0].data;
+        const v = d === "0x8a19c8bc" ? 1n : d === "0xa624c6dc" ? 8000000000000000n : 10000000000000000n;
+        return Promise.resolve({ json: () => Promise.resolve({ jsonrpc: "2.0", id: 1, result: "0x" + v.toString(16).padStart(64, "0") }) });
+      };
+      w.eval(R("config.js")); w.eval(src.mf);
+      if (lockers !== undefined) w.DY_MF_CONFIG.lockers = lockers;
+      w.eval(src.js);
+      for (let i = 0; i < (mounts || 1); i++) await w.DYMintStatus.mount();
+      const ls = {}; for (let i = 0; i < w.localStorage.length; i++) ls[w.localStorage.key(i)] = w.localStorage.getItem(w.localStorage.key(i));
+      return { w, html: w.document.body.innerHTML.replace(/\?v=[\w.-]+/g, ""), reqs: reqs.join("\n"), ls: JSON.stringify(ls) };
+    };
+    const NOW = { html: R("mint.html"), mf: R("mf-config.js"), js: R("js/mintstatus.js") };
+    const OLD = { html: HEADF("mint.html"), mf: HEADF("mf-config.js"), js: HEADF("js/mintstatus.js") };
+    const base = await mk(OLD);
+    const same = (a) => a.html === base.html && a.reqs === base.reqs && a.ls === base.ls;
+    const off1 = await mk(NOW), off2 = await mk(NOW, { on: false, factory: FACT, deployBlock: 1 }), off3 = await mk(NOW, { on: true, factory: null, deployBlock: null });
+    ok("MK1 · off is off: the shipped switch, on:false with a factory, and on:true with none — the Mint is byte-identical to the committed page (DOM, reads, storage)",
+       same(off1) && same(off2) && same(off3) && base.html.indexOf(LINE) < 0 && base.reqs.length > 0,
+       [same(off1), same(off2), same(off3)].join(","));
+    const on = await mk(NOW, { on: true, factory: FACT, deployBlock: 1 });
+    const notes = on.w.document.querySelectorAll(".mint-locker-note");
+    const vest = Array.from(on.w.document.querySelectorAll(".terms .trow")).find((r) => r.querySelector(".k").textContent.trim() === "Vesting");
+    const v = vest && vest.querySelector(".v");
+    ok("MK2 · on: exactly one sentence, the ruled words, in the Vesting term — after the 15%/85% sentence, before the activation note",
+       notes.length === 1 && notes[0].textContent === " " + LINE && v && v.contains(notes[0]) && notes[0].nextElementSibling === v.querySelector("small") &&
+       v.firstChild.textContent === "15% of each purchase arrives liquid; 85% vests linearly across the two years after exchange listing.",
+       v ? v.innerHTML : "no Vesting term");
+    notes[0].remove();
+    ok("MK3 · on: nothing else on the page changes, and no extra read is made",
+       on.w.document.body.innerHTML.replace(/\?v=[\w.-]+/g, "") === base.html && on.reqs === base.reqs && on.ls === base.ls);
+    const twice = await mk(NOW, { on: true, factory: FACT, deployBlock: 1 }, 2);
+    ok("MK4 · mounted twice, the sentence is still there once", twice.w.document.querySelectorAll(".mint-locker-note").length === 1);
+    const broke1 = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("if (!lockersOn()) return;", "") });
+    const broke2 = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("L.on === true && L.factory", "L.on === true") }, { on: true, factory: null, deployBlock: null });
+    ok("MK5 · breakages bite: without the switch check the shipped (off) page shows the sentence; without the factory check on:true alone shows it",
+       !same(broke1) && broke1.html.indexOf(LINE) >= 0 && !same(broke2) && broke2.html.indexOf(LINE) >= 0);
+  }
   {
     const m = R("mint.html");
     ok("MN6 · on a phone (≤560px) the section titles WRAP — no nowrap heading pushes the page past 375px",

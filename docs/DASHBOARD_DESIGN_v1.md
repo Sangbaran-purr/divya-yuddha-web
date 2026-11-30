@@ -366,6 +366,14 @@ counted as a purchase. With the switch off the report is byte-identical to the p
 page's explanatory-text colour (the parchment of the page's own opening line), and a figure never wraps its "DYC" onto a
 second line on a phone.
 
+### The Mint page (VEST-100-1 phase 1, owner ruling 5a 2026-11-30; ruled line pinned by `mp/copyproof.js`, doc → `js/mintstatus.js`)
+- Coins delivered for payments made outside the portal are locked in full and released in 24 months from exchange listing.
+
+The sentence is added at the end of the Vesting term on `mint.html` (after "85% vests linearly across the two years after
+exchange listing.") ONLY while `mf-config.js` `lockers` is on — `on` true and `factory` set, the same switch as the
+dashboard and the report. With the switch off the Mint page is byte-identical to the page before lockers: nothing is
+added and nothing more is read.
+
 ### The admin Vested Drop panel (VEST-100-1 phase 1 part 3; ruled line pinned by `mp/copyproof.js`, doc → `js/admin.js`)
 - This address is a contract. Confirm it is the person's own wallet.
 - This address has no checksum, so a typo cannot be detected. Check it character by character.

@@ -73,7 +73,29 @@ window.DYMintStatus = (function () {
     }
   }
 
+  // VEST-100-1 (owner ruling 5a, 2026-11-30) — the Mint's ONE locker sentence, added to the Vesting term ONLY while
+  // mf-config.js's lockers switch is on: `on` true AND `factory` set (the same lockersOn() as the dashboard and the report).
+  // Off, nothing is added and nothing is read — the page is exactly as before. The words are ruled: docs/DASHBOARD_DESIGN_v1.md
+  // §16 → this block, pinned by mp/copyproof.js (LKM1).
+  var LOCKER_MINT_COPY = {
+    vesting: "Coins delivered for payments made outside the portal are locked in full and released in 24 months from exchange listing.",
+  };
+  function lockersOn() { var L = mf().lockers; return !!(L && L.on === true && L.factory); }
+  function lockerNote() {
+    if (!lockersOn()) return;
+    var rows = document.querySelectorAll(".terms .trow");
+    for (var i = 0; i < rows.length; i++) {
+      var k = rows[i].querySelector(".k"), v = rows[i].querySelector(".v");
+      if (!k || !v || k.textContent.trim() !== "Vesting" || v.querySelector(".mint-locker-note")) continue;
+      var note = document.createElement("span");
+      note.className = "mint-locker-note";
+      note.textContent = " " + LOCKER_MINT_COPY.vesting;
+      v.insertBefore(note, v.querySelector("small"));
+    }
+  }
+
   function mount() {
+    try { lockerNote(); } catch (e) { /* the page stands as it is */ }
     return readSale().then(paint, function () { /* the static fallback stands */ });
   }
   return { mount: mount, _paint: paint, _usd: usd, SEL: SEL };
