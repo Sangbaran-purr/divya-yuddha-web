@@ -109,8 +109,9 @@ async function run() {
     const OLD = { html: HEADF("mint.html"), mf: HEADF("mf-config.js"), js: HEADF("js/mintstatus.js") };
     const base = await mk(OLD);
     const same = (a) => a.html === base.html && a.reqs === base.reqs && a.ls === base.ls;
-    const off1 = await mk(NOW), off2 = await mk(NOW, { on: false, factory: FACT, deployBlock: 1 }), off3 = await mk(NOW, { on: true, factory: null, deployBlock: null });
-    ok("MK1 · off is off: the shipped switch, on:false with a factory, and on:true with none — the Mint is byte-identical to the committed page (DOM, reads, storage)",
+    // PHASE 1 SITE STAGE 2 (2026-12-01): the shipped switch is ON now; "off" is the switch set off explicitly
+    const off1 = await mk(NOW, { on: false, factory: null, deployBlock: null }), off2 = await mk(NOW, { on: false, factory: FACT, deployBlock: 1 }), off3 = await mk(NOW, { on: true, factory: null, deployBlock: null });
+    ok("MK1 · off is off: the switch off, on:false with a factory, and on:true with none — the Mint is byte-identical to the committed page (DOM, reads, storage)",
        same(off1) && same(off2) && same(off3) && base.html.indexOf(LINE) < 0 && base.reqs.length > 0,
        [same(off1), same(off2), same(off3)].join(","));
     const on = await mk(NOW, { on: true, factory: FACT, deployBlock: 1 });
@@ -126,9 +127,9 @@ async function run() {
        on.w.document.body.innerHTML.replace(/\?v=[\w.-]+/g, "") === base.html && on.reqs === base.reqs && on.ls === base.ls);
     const twice = await mk(NOW, { on: true, factory: FACT, deployBlock: 1 }, 2);
     ok("MK4 · mounted twice, the sentence is still there once", twice.w.document.querySelectorAll(".mint-locker-note").length === 1);
-    const broke1 = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("if (!lockersOn()) return;", "") });
+    const broke1 = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("if (!lockersOn()) return;", "") }, { on: false, factory: FACT, deployBlock: 1 });
     const broke2 = await mk({ html: NOW.html, mf: NOW.mf, js: NOW.js.replace("L.on === true && L.factory", "L.on === true") }, { on: true, factory: null, deployBlock: null });
-    ok("MK5 · breakages bite: without the switch check the shipped (off) page shows the sentence; without the factory check on:true alone shows it",
+    ok("MK5 · breakages bite: without the switch check the page with the switch off (on:false, a factory) shows the sentence; without the factory check on:true alone shows it",
        !same(broke1) && broke1.html.indexOf(LINE) >= 0 && !same(broke2) && broke2.html.indexOf(LINE) >= 0);
 
     // ═══ VEST-100-1 PHASE 2 PART 2 — the Mint in the three states (everything off · phase 1 on, phase 2 off · both on) ═══

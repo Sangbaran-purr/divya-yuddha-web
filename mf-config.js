@@ -54,14 +54,16 @@ window.DY_MF_CONFIG = {
 
   // VEST-100-1 (owner rulings 2026-11-27) — THE LOCKERS, phase 1 (vested drops). Every locker road on the dashboard and the
   // report runs ONLY when `on` is true AND `factory` is set (lockersOn() in each page); either missing keeps every page
-  // exactly as it was, read for read. It stays OFF until the ceremony: the factory is not deployed, so its address does
-  // not exist yet. When it does, the address travels verbatim from the web3 repo's mainnet record, and `deployBlock` is
-  // the factory's birth block (the floor of the report's LockerCreated / Dropped scans). There is no localStorage
+  // exactly as it was, read for read. The address travels verbatim from the web3 repo's mainnet record, and `deployBlock`
+  // is the factory's birth block (the floor of the report's LockerCreated / Dropped scans). There is no localStorage
   // override for this block: one browser cannot switch it on.
+  // PHASE 1 SITE STAGE 2 (runbook §5c, 2026-12-01): ON. The LockerFactory was deployed by the master (Card D1) at block
+  // 98,273,152; bytecode gate PASS, Sourcify exact_match; dy-rpc serves it (535e955); the staged 10 DYC drop to the second
+  // wallet read back clean (tx 0x550ab1e6…28dd). Switching back: `on: false` (every page returns as it was).
   lockers: {
-    on: false,
-    factory: null,
-    deployBlock: null,
+    on: true,
+    factory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",
+    deployBlock: 98273152,
     // VEST-100-1 PHASE 2 — PORTAL PURCHASES INTO LOCKERS. Its own switch, OFF by default. Phase 2 runs ONLY when phase 1 is
     // on (above) AND `buy` is true AND `claim` (the ToranaLockerClaim address) AND `buyFrom` (the go-live date, as it is to
     // be written on the pages, e.g. "1 December 2026") are both set. Anything less: portal buying exactly as today (15/85).

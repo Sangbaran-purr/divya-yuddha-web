@@ -118,9 +118,9 @@ async function run() {
     const pages = ["world.html", "admin.html", "store.html", "treasury.html", "dashboard.html", "report.html", "rite.html", "mp/hall.html", "mint.html", "my-invites.html"];   // GROWTH-1: index.html is the landing (no config.js); the old home page is world.html
     const read = (p) => fs.readFileSync(path.join(SITE, p), "utf8");
     ok("X1 · config.js is stamped s24 on every page that loads it (10; RPC-CLEANUP-1)", pages.every((p) => /[" /]config\.js\?v=s24"/.test(read(p))) && pages.every((p) => !/[" /]config\.js\?v=s23"/.test(read(p))));
-    ok("X2 · wallet.js s1y (ONBOARD-1 counter link, f51b332), mf-config.js mf15, dashboard.js mf55, report.js mf4l (VEST-100-1 part 3), admin.js s45, hall.js h38 (RPC-CLEANUP-1)",
+    ok("X2 · wallet.js s1y (ONBOARD-1 counter link, f51b332), mf-config.js mf16, dashboard.js mf55, report.js mf4l (VEST-100-1 part 3), admin.js s45, hall.js h38 (RPC-CLEANUP-1)",
        pages.filter((p) => /js\/wallet\.js\?v=/.test(read(p))).every((p) => /js\/wallet\.js\?v=s1y"/.test(read(p)))
-         && ["dashboard.html", "report.html", "store.html", "mint.html", "my-invites.html"].every((p) => /mf-config\.js\?v=mf15"/.test(read(p)))
+         && ["dashboard.html", "report.html", "store.html", "mint.html", "my-invites.html"].every((p) => /mf-config\.js\?v=mf16"/.test(read(p)))
          && /js\/dashboard\.js\?v=mf55"/.test(read("dashboard.html")) && /js\/report\.js\?v=mf4l"/.test(read("report.html"))
          && /js\/admin\.js\?v=s45"/.test(read("admin.html")) && /hall\.js\?v=h38"/.test(read("mp/hall.html")));
   }

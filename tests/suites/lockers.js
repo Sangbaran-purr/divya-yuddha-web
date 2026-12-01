@@ -2,7 +2,7 @@
 // VEST-100-1 PHASE 1, PART 1 (owner rulings 2026-11-27) — THE LOCKER ON THE DASHBOARD, proven on the REAL dashboard page
 // (jsdom) against the REAL LockerFactory + Locker (web3 c28cf16c), DYCoinSale and VestingVault on a throwaway anvil chain.
 //
-//   O · OFF IS OFF — with the switch off (the shipped config, `on:false` with a factory, `on:true` with none) the page is
+//   O · OFF IS OFF — with the switch off (`on:false` and no factory, `on:false` with a factory, `on:true` with none) the page is
 //       byte-identical to the COMMITTED sources (git HEAD: dashboard.html, mf-config.js, js/dashboard.js) for three
 //       wallets — an earlier purchase only, a locker only, both: the DOM (?v= stamps aside), the ordered read requests
 //       and the wallet's own requests, and localStorage.
@@ -148,7 +148,10 @@ async function reportPage(c, opts) {
   const run = (p) => w.eval(fs.readFileSync(path.join(SITE, p), "utf8"));
   run("config.js");
   if (opts.mfSrc != null) w.eval(opts.mfSrc); else run("mf-config.js");
-  if (opts.lockers) w.DY_MF_CONFIG.lockers = opts.lockers;
+  // PHASE 1 SITE STAGE 2 (2026-12-01): the SHIPPED mf-config.js switches the lockers on with the MAINNET factory, which does not
+  // exist on this test chain. Like every other mainnet address in the shipped config, it is a fixture this harness replaces:
+  // a page built here gets the lockers switched OFF unless the test names its own (opts.lockers).
+  w.DY_MF_CONFIG.lockers = opts.lockers || { on: false, factory: null, deployBlock: null, buy: false, claim: null, buyFrom: null };
   const chainId = Number((await c.provider.getNetwork()).chainId);
   w.DY_CONFIG.chain.id = chainId; w.DY_CONFIG.chain.idHex = "0x" + chainId.toString(16);
   w.DY_MF_CONFIG.contracts.dycoin = c.addrs.dyc;
@@ -181,7 +184,13 @@ async function run() {
 
   // ═══ O · OFF IS OFF ═══
   console.log("\n── O · the switch off: byte-identical to the committed sources ──");
-  const VARIANTS = [["the shipped config", null], ["on:false with a factory", { on: false, factory: c.fAddr, deployBlock: 1 }], ["on:true with no factory", { on: true, factory: null, deployBlock: 1 }]];
+  {
+    const mf = fs.readFileSync(path.join(SITE, "mf-config.js"), "utf8"), blk = (mf.match(/lockers: \{[\s\S]*?\n  \},/) || [""])[0];
+    ok("O0 · the SHIPPED mf-config.js (phase 1 site stage 2): lockers on, the mainnet factory 0x210b8e2B…e45b, block 98,273,152 — and phase 2 off (buy false, no claim, no date)",
+       /on: true,/.test(blk) && /factory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(blk) && /deployBlock: 98273152,/.test(blk) && /buy: false,/.test(blk) && /claim: null,/.test(blk) && /buyFrom: null,/.test(blk), blk.slice(0, 300));
+  }
+  // PHASE 1 SITE STAGE 2 (2026-12-01): the shipped config is ON now; the first "off" variant is the switch set off explicitly
+  const VARIANTS = [["the switch off (on:false, no factory)", { on: false, factory: null, deployBlock: null }], ["on:false with a factory", { on: false, factory: c.fAddr, deployBlock: 1 }], ["on:true with no factory", { on: true, factory: null, deployBlock: 1 }]];
   const offSnaps = {};
   for (const [who, wallet] of [["A (earlier purchase only)", c.A], ["B (locker only)", c.B], ["C (both)", c.C]]) {
     const base = await visit(c, wallet, OLD); H.teardown(base.h);
@@ -191,7 +200,7 @@ async function run() {
         && JSON.stringify(base.snap.wallet) === JSON.stringify(now.snap.wallet) && base.snap.ls === now.snap.ls;
       ok("O · " + who + ", " + vname + ": DOM, " + now.snap.reads.length + " read requests in order (" + now.snap.http + " HTTP), " + now.snap.wallet.length + " wallet requests and localStorage identical to HEAD",
          same, "dom " + (base.snap.dom === now.snap.dom) + " reads " + firstDiff(base.snap.reads, now.snap.reads) + " wallet " + firstDiff(base.snap.wallet, now.snap.wallet) + " ls " + (base.snap.ls === now.snap.ls));
-      if (!lk) offSnaps[wallet.address] = now.snap;
+      if (vname === VARIANTS[0][0]) offSnaps[wallet.address] = now.snap;   // the off page (stage 2: the switch set off explicitly)
     }
   }
 

@@ -137,7 +137,10 @@ async function reportPage(c, opts) {
   const run = (p) => w.eval(fs.readFileSync(path.join(SITE, p), "utf8"));
   run("config.js");
   if (opts.mfSrc != null) w.eval(opts.mfSrc); else run("mf-config.js");
-  if (opts.lockers) w.DY_MF_CONFIG.lockers = opts.lockers;
+  // PHASE 1 SITE STAGE 2 (2026-12-01): the SHIPPED mf-config.js switches the lockers on with the MAINNET factory, which does not
+  // exist on this test chain. Like every other mainnet address in the shipped config, it is a fixture this harness replaces:
+  // a page built here gets the lockers switched OFF unless the test names its own (opts.lockers).
+  w.DY_MF_CONFIG.lockers = opts.lockers || { on: false, factory: null, deployBlock: null, buy: false, claim: null, buyFrom: null };
   const chainId = Number((await c.provider.getNetwork()).chainId);
   w.DY_CONFIG.chain.id = chainId; w.DY_CONFIG.chain.idHex = "0x" + chainId.toString(16);
   w.DY_MF_CONFIG.contracts.dycoin = c.addrs.dyc;
