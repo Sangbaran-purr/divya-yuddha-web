@@ -773,11 +773,9 @@ async function run() {
     await dashConnect(w);
     const pre = { dyc: await c.dyc.balanceOf(c.player.address), usdt: await c.usdt.balanceOf(c.player.address),
                   allow: await c.dyc.allowance(c.player.address, c.addrs.desk), sends: sends(h) };
-    H.click(w, "#win-coupon");
-    await waitFor("the approval", () => q(w, "#win-redeem") && q(w, "#win-redeem").disabled === false);
+    H.click(w, "#win-redeem");   // WIN-SHOW-1: ONE button — the press signs, shows the approved amounts and opens the confirm
+    await waitFor("the confirm", () => q(w, "#ov-confirm").classList.contains("show") && txt(w, "#ov-confirm-body").length > 0);
     const card = txt(w, "#winnings-body");
-    H.click(w, "#win-redeem");
-    await waitFor("the confirm", () => !!q(w, "#ov-confirm-go") && txt(w, "#ov-confirm-body").length > 0);
     const confirm = txt(w, "#ov-confirm-body");
     H.click(w, "#ov-confirm-go");
     await waitFor("the redemption (" + label + ")", async () => (await c.desk.lastRedeem(c.player.address)) > 0n, 30000);
@@ -831,11 +829,20 @@ async function run() {
        rows.some((x) => x.indexOf(oldest) >= 0 && /Paid$/.test(x)) && rows.some((x) => x.indexOf(next) >= 0 && /Ready to withdraw$/.test(x))
        && rows.some((x) => x.indexOf(pend) >= 0 && /Unlocks on/.test(x)), rows.join(" | ") + " :: oldest " + oldest);
     // the SAME lifetime ceiling asked for again: the card subtracts what the desk has already paid, so nothing is left
-    H.click(r.w, "#win-coupon");
-    await waitFor("the second approval", () => /Approval received/.test(txt(r.w, "#win-coupon")));
+    // WIN-SHOW-1: one withdrawal per 24 hours — the ONE button is shut until then; past it, the press asks afresh
+    ok("WD10b · right after paying, the one button is shut for the 24-hour wait (one withdrawal per 24 hours)", q(r.w, "#win-redeem").disabled === true);
+    const snapId = await r.c.provider.send("evm_snapshot", []);   // the jump is undone after WD11 (later coupons use the real clock)
+    await r.c.provider.send("evm_increaseTime", [86401]); await r.c.provider.send("evm_mine", []);
+    r.w.DYDash._refresh();
+    await waitFor("the button to open again", () => q(r.w, "#win-redeem") && q(r.w, "#win-redeem").disabled === false);
+    H.click(r.w, "#win-redeem");
+    await waitFor("the second approval", () => q(r.w, "#ov-confirm").classList.contains("show") || txt(r.w, "#ov-fail-msg").length > 0);
+    // WIN-SHOW-1: with ONE button the approval either shows its amounts at the confirm, or (nothing left at all) says so plainly
     ok("WD11 · after paying, a fresh approval at the same ceiling shows 0.00 invite rewards — the desk's invitePaid is subtracted",
-       /Invite rewards\s*0\.00 DYC/.test(txt(r.w, "#winnings-body")), txt(r.w, "#winnings-body").slice(0, 220));
+       (q(r.w, "#ov-confirm").classList.contains("show") && /Invite rewards\s*0\.00 DYC/.test(txt(r.w, "#winnings-body")))
+       || txt(r.w, "#ov-fail-msg") === "You have nothing to withdraw yet.", txt(r.w, "#winnings-body").slice(0, 220) + " :: " + txt(r.w, "#ov-fail-msg"));
     H.teardown(r.h);
+    await r.c.provider.send("evm_revert", [snapId]);
   }
   {
     // the SITE's ruled sentence wins for a reason it knows, even when the service sends other words
@@ -846,7 +853,7 @@ async function run() {
     };
     const h = await H.dashboardPage(c, c.player, { winnings: { desk: c.addrs.desk, service: "https://bot.test" }, svc: stub });
     await dashConnect(h.w);
-    H.click(h.w, "#win-coupon");
+    H.click(h.w, "#win-redeem");
     await waitFor("the refusal", () => txt(h.w, "#ov-fail-msg").length > 0);
     ok("WS1 · a known refusal is answered in the SITE's ruled words, not the service's (S3: 'You have nothing to withdraw yet.')",
        txt(h.w, "#ov-fail-msg") === "You have nothing to withdraw yet.", txt(h.w, "#ov-fail-msg"));
@@ -887,8 +894,8 @@ async function run() {
        !/plausible|track\(/.test((store.split("AFFILIATE-1 rung 3 · TORANA INVITES (the store's half)")[1] || "").split("function bLs(")[0]));
     ok("X4 · STAMPS: store.js s30, store.css s10 (CARD-STORE-1 C3 + review fix + C5 + C5-A), invite.js i2, mf-config mf16 on store.html",
        /js\/store\.js\?v=s30/.test(sh) && /css\/store\.css\?v=s10/.test(sh) && /js\/invite\.js\?v=i2/.test(sh) && /mf-config\.js\?v=mf16/.test(sh));
-    ok("X5 · STAMPS: dashboard.js mf56, dashboard.css mf8, invite.js i2, mf-config mf16 on dashboard.html",
-       /js\/dashboard\.js\?v=mf56/.test(dh) && /css\/dashboard\.css\?v=mf8/.test(dh) && /js\/invite\.js\?v=i2/.test(dh) && /mf-config\.js\?v=mf16/.test(dh));
+    ok("X5 · STAMPS: dashboard.js mf57, dashboard.css mf9, invite.js i2, mf-config mf16 on dashboard.html",
+       /js\/dashboard\.js\?v=mf57/.test(dh) && /css\/dashboard\.css\?v=mf9/.test(dh) && /js\/invite\.js\?v=i2/.test(dh) && /mf-config\.js\?v=mf16/.test(dh));
     ok("X6 · STAMPS: every other page carrying a moved file moved with it (treasury store.js s30, report mf-config mf16)",
        /js\/store\.js\?v=s30/.test(th) && /mf-config\.js\?v=mf16/.test(rh));
     ok("X7 · the Referrals link is untouched", /data-referrals>/.test(dh) && /Referrals<\/a>/.test(dh));

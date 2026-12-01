@@ -170,12 +170,13 @@ async function run() {
   // P has a position from staking liquid but never bought: HEAD enables its Activate (a send the chain refuses); the ruled fix
   // disables it — that one attribute is the only difference, and it is named here rather than hidden.
   const ACT_FIX = (dom) => dom.replace('id="act-activate" disabled=""', 'id="act-activate"');
-  for (const [who, wal, fix] of [["A (bought, activated and staked)", W.A, false], ["P (staked liquid only — the Activate fix aside)", W.P, true]]) {
+  for (const [who, wal, fix] of [["A (bought, activated and staked)", W.A, false], ["P (staked liquid only)", W.P, true]]) {
     const base = await visit(c, wal, OLD); H.teardown(base.h);
     const now = await visit(c, wal);
     if (fix) {
-      ok("S0p · P: HEAD enables Activate with no vested grant; the build disables it (the ruled fix)", !/id="act-activate" disabled/.test(base.snap.dom) && /id="act-activate" disabled/.test(now.snap.dom));
-      now.snap.dom = ACT_FIX(now.snap.dom);
+      // the ruled fix shipped in c91359c, so HEAD carries it now: both disable Activate for P, and the DOM compares whole.
+      // (Before that commit this check read "HEAD enables; the build disables" and set the one attribute aside — ACT_FIX.)
+      ok("S0p · P: Activate is disabled with no vested grant — in HEAD (since c91359c) and in this build", /id="act-activate" disabled/.test(base.snap.dom) && /id="act-activate" disabled/.test(now.snap.dom));
     }
     const same = base.snap.dom === now.snap.dom && JSON.stringify(base.snap.reads) === JSON.stringify(now.snap.reads) && base.snap.http === now.snap.http
       && JSON.stringify(base.snap.wallet) === JSON.stringify(now.snap.wallet) && base.snap.ls === now.snap.ls;

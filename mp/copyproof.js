@@ -817,6 +817,24 @@ ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve 
   ok("RU3 · the shown face is dashboard.html's own heading (the gate restores it word for word)", DHTML.indexOf('<span class="sec-num">2</span> FOUR BALANCES</div>') >= 0);
 }
 
+// WIN-SHOW-1 (owner rulings 2026-12-01) — the Withdraw card's figure before signing, and the REWARDS card's red line naming
+// its desk (docs/DASHBOARD_DESIGN_v1.md §18 → js/dashboard.js).
+{
+  const WS_DOC = (fs.readFileSync(path.resolve(__dirname, "..", "docs", "DASHBOARD_DESIGN_v1.md"), "utf8").split("## 18.")[1] || "");
+  console.log("\n── WIN-SHOW-1 · the figure before signing and the red line (DASHBOARD_DESIGN_v1 §18 → dashboard.js) ──");
+  for (const [tag, line] of [["WS1 won", "Won at the tables, not yet withdrawn"], ["WS2 note", "Press Withdraw as USDT to see exactly what you can withdraw today. Nothing moves until you confirm."],
+                             ["WS3 desk", "Staking-rewards cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable."],
+                             ["WS6 title", "Nothing was sent"], ["WS7 sig", "You declined the signature in your wallet. Nothing was sent."],
+                             ["WS8 tx", "You declined the transaction in your wallet. Nothing was sent."]]) {
+    ok(tag + " — in §18 of the doc", WS_DOC.split("\n").some((l) => l.replace(/^- /, "").trim() === line), line);
+    ok(tag + " — carried verbatim by dashboard.js", DASH.indexOf(JSON.stringify(line)) >= 0, line);
+  }
+  ok("WS4 · the retired red line is gone from dashboard.js", DASH.indexOf('"Cash-out is closed for now') < 0);
+  ok("WS9 · the Withdraw confirm carries no raw wei line (wording round 2026-12-02); the shared title stays \"⚠ Transaction failed\" for every other flow",
+     DASH.indexOf('confirmStep("Withdraw", sentence, "")') >= 0 && DASH.indexOf("raw in: winnings") < 0 && DASH.indexOf('var FAIL_TITLE = "⚠ Transaction failed";') >= 0);
+  ok("WS5 · ONE button (owner ruling 22:38): no \"Request approval\" button and no win-coupon id left in dashboard.js", DASH.indexOf("Request approval") < 0 && DASH.indexOf("win-coupon") < 0);
+}
+
 const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + LK_P2.length + LK_P2B.length + LK_P2E.length + RR_LAW.length + SR_LAW.length;
 console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail) + " (" + RULED_ALL + " ruled lines × doc+code across EIGHT pairs, + " + (pass + fail - RULED_ALL * 2) + " structural)");
 process.exit(fail === 0 ? 0 : 1);

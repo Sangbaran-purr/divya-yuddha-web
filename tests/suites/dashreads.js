@@ -32,8 +32,11 @@ const { makeSigner } = require(path.join(H.W3, "services", "approval-bot", "src"
 const RR = "We couldn't load this right now — try again.";
 // cards: the chain check, ONE batch (block + POL balance + the aggregate3), the dependent aggregate3 + the Torana simulation.
 // The feed (the history scan, untouched): its tip, ≤ 2 getLogs (forward + backfill) and the block of each history row (its date).
-const BUDGET = { anonCalls: 0, cardCalls: 6, cardHttp: 3, feedLogs: 2 };
-const FEED = (d) => d.method === "eth_getLogs" || d.method === "eth_blockNumber";
+const BUDGET = { anonCalls: 0, cardCalls: 6, cardHttp: 3, feedLogs: 2, winLogs: 1 };
+// WIN-SHOW-1: the Withdraw card's escrow read (one bounded eth_getLogs on the StakeEscrow) is counted apart from the feed
+let ESCROW = null;
+const WIN = (d) => d.method === "eth_getLogs" && ESCROW && String(((d.params || [])[0] || {}).address || "").toLowerCase() === ESCROW.toLowerCase();
+const FEED = (d) => (d.method === "eth_getLogs" || d.method === "eth_blockNumber") && !WIN(d);
 let pass = 0, fail = 0;
 function ok(name, cond, detail) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✖ " + name + (detail ? "\n      " + detail : "")); } }
 const T = (w, sel) => { const e = w.document.querySelector(sel); return e ? e.textContent.replace(/\s+/g, " ") : ""; };
@@ -51,7 +54,7 @@ function describe(item) {
   const p = (item.params || [])[0] || {};
   const d = String(p.data || p.input || "");
   if (item.method === "eth_call" && d.slice(0, 10) === "0x82ad56cb") return { method: "multicall", inner: MC3.decodeFunctionData("aggregate3", d)[0].map((c) => NAMES[c.callData.slice(0, 10)] || c.callData.slice(0, 10)) };
-  return { method: item.method, fn: item.method === "eth_call" ? (NAMES[d.slice(0, 10)] || d.slice(0, 10)) : null };
+  return { method: item.method, fn: item.method === "eth_call" ? (NAMES[d.slice(0, 10)] || d.slice(0, 10)) : null, params: item.method === "eth_getLogs" ? item.params : undefined };   // WIN-SHOW-1: a getLogs keeps its filter (address, range)
 }
 
 // ── A · the page → proxy counter (ethers' transport); ORDER also records the wallet's own requests (the prompts) ──
@@ -147,12 +150,14 @@ async function dashChain() {
   // the drop desk and one live coupon for the player (its nonces are read; the coupon's signature is not checked by a read)
   const dsigner = ethers.Wallet.createRandom();
   const dd = await F("DropDesk").deploy(owner, dsigner.address, c.addrs.dyc); await dd.waitForDeployment();
+  // WIN-SHOW-1 — the StakeEscrow the Withdraw card reads (its figure before signing): one bounded eth_getLogs
+  const esc = await F("StakeEscrow").deploy(c.addrs.dyc, owner, ethers.Wallet.createRandom().address, 10n * DEC, 10000n * DEC, 86400n, owner); await esc.waitForDeployment();
   const now = Number((await c.provider.getBlock("latest")).timestamp);
   c.voucherSig = sig;
   c.coupon = { wallet: c.player.address, amount: (25n * DEC).toString(), deadline: now + 86400 * 5, nonce: "7", sig: "0x" + "11".repeat(65) };
   Object.assign(c, { hs, rd, wd, dd, nft, claim });
-  Object.assign(c.addrs, { hs: await hs.getAddress(), rd: await rd.getAddress(), wd: await wd.getAddress(), dd: await dd.getAddress(), nft: await nft.getAddress(), claim: await claim.getAddress() });
-  c.targets = [c.addrs.sale, c.addrs.vault, c.addrs.dyc, c.addrs.usdt, c.addrs.usdc, c.addrs.hs, c.addrs.rd, c.addrs.wd, c.addrs.dd, c.addrs.nft, c.addrs.claim];
+  Object.assign(c.addrs, { hs: await hs.getAddress(), rd: await rd.getAddress(), wd: await wd.getAddress(), dd: await dd.getAddress(), nft: await nft.getAddress(), claim: await claim.getAddress(), esc: await esc.getAddress() });
+  c.targets = [c.addrs.sale, c.addrs.vault, c.addrs.dyc, c.addrs.usdt, c.addrs.usdc, c.addrs.hs, c.addrs.rd, c.addrs.wd, c.addrs.dd, c.addrs.nft, c.addrs.claim, c.addrs.esc];
   // a second wallet for the switch (D5): it holds DYC only
   c.second = new ethers.Wallet("0x" + "6".repeat(64), c.provider);
   await (await c.owner.sendTransaction({ to: c.second.address, value: 10n ** 18n })).wait();
@@ -171,6 +176,7 @@ async function page(c, opts) {
     shippedRoads: true, svc: svc(c), presaleVoucherUrl: "https://bot.test/presale/voucher", winnings: { desk: c.addrs.wd, service: "https://bot.test" },
     contracts: { dycoinSale: c.addrs.sale, vestingVault: c.addrs.vault, holderStaking: c.addrs.hs, roiRedemption: c.addrs.rd, dropDesk: c.addrs.dd, toranaClaim: c.addrs.claim, usdt: c.addrs.usdt, usdc: c.addrs.usdc },
     ls: { "dymf::config": JSON.stringify({ deployBlock: 1 }) },
+    stakeEscrow: { address: c.addrs.esc, deployBlock: 1 },
   }, opts || {}));
 }
 const settled = async (w) => {
@@ -193,6 +199,7 @@ async function run() {
   await H.preflight();
   const B = await upstreamCounter();
   const c = await dashChain();
+  ESCROW = c.addrs.esc;
   const dy = await startDyRpc(B.url, c.targets);
   A.proxyTo = dy.url;
 
@@ -216,14 +223,18 @@ async function run() {
     // the feed's rows are dated by their blocks (one getBlock per history row) — counted apart, they are the scan's
     const rows = h.w.document.querySelectorAll("#tx-body tr").length;
     const feedBlocks = Math.max(0, A.items.filter((d) => d.method === "eth_getBlockByNumber").length - 1);
-    const card = calls - A.items.filter(FEED).length - feedBlocks;
-    const cardHttp = A.http - A.items.filter(FEED).length - feedBlocks;   // the feed's provider sends one call per request
+    const winReads = A.items.filter(WIN);
+    const card = calls - A.items.filter(FEED).length - feedBlocks - winReads.length;
+    const cardHttp = A.http - A.items.filter(FEED).length - feedBlocks - winReads.length;   // the feed's provider sends one call per request; the escrow read is one request
+    const wp = winReads[0] && winReads[0].params && winReads[0].params[0];
+    ok("D2w · WIN-SHOW-1: the Withdraw card's figure adds exactly " + winReads.length + " request (budget " + BUDGET.winLogs + "): one eth_getLogs on the escrow, bounded by numbers (" + (wp ? wp.fromBlock + " → " + wp.toBlock : "none") + ")",
+       winReads.length === BUDGET.winLogs && !!wp && /^0x[0-9a-f]+$/.test(String(wp.fromBlock)) && /^0x[0-9a-f]+$/.test(String(wp.toBlock)), shape());
     ok("D2 · CONNECTED (vesting, two staking positions, rewards + a cash-out quote, winnings, an eligible Torana, a live coupon): the cards in "
        + card + " chain calls / " + cardHttp + " HTTP requests (budget ≤ " + BUDGET.cardCalls + " / ≤ " + BUDGET.cardHttp + ") — was ~32 / ~32 on live",
        card <= BUDGET.cardCalls && cardHttp <= BUDGET.cardHttp, shape());
     const dated = Array.from(h.w.document.querySelectorAll("#tx-body tr")).filter((tr) => /\b20\d\d\b/.test(tr.textContent)).length;
-    ok("D2c · the feed: " + A.items.filter((d) => d.method === "eth_getLogs").length + " getLogs (≤ " + BUDGET.feedLogs + ") and 0 block lookups — every row dated from its log's blockTimestamp ("
-       + feedBlocks + " lookups; " + dated + " of " + rows + " rows dated)", A.items.filter((d) => d.method === "eth_getLogs").length <= BUDGET.feedLogs && feedBlocks === 0 && rows >= 2 && dated === rows, shape());
+    ok("D2c · the feed: " + A.items.filter((d) => d.method === "eth_getLogs" && !WIN(d)).length + " getLogs (≤ " + BUDGET.feedLogs + ") and 0 block lookups — every row dated from its log's blockTimestamp ("
+       + feedBlocks + " lookups; " + dated + " of " + rows + " rows dated)", A.items.filter((d) => d.method === "eth_getLogs" && !WIN(d)).length <= BUDGET.feedLogs && feedBlocks === 0 && rows >= 2 && dated === rows, shape());
     ok("D2b · and every card read: liquid, vesting, staking, rewards, winnings, the Torana line, the coupon card",
        /\d/.test(T(h.w, "#liq-amt")) && !/couldn't load/.test(T(h.w, "#vest-body") + T(h.w, "#stake-body") + T(h.w, "#reward-body") + T(h.w, "#winnings-body"))
        && /2/.test(T(h.w, "#stake-body")) && !!h.w.document.querySelector("#redeem-btn"),

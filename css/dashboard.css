@@ -898,6 +898,16 @@ body.report { background: radial-gradient(120% 90% at 50% -10%, rgba(40,30,12,.3
 .win-step-num{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;
   border:1px solid rgba(201,162,74,.5);color:var(--gold);font-size:.72rem;margin-right:7px}
 .win-done{color:var(--green,#7fb069)}
+/* WIN-SHOW-1 (owner ruling 1, 2026-12-01) — on the Withdraw card an ENABLED step button is drawn LIVE: the carved
+   button's own awake face (threshold.css .rite-btn:hover / :focus-visible), so "Request approval" and, once it opens,
+   "Withdraw as USDT" never look like the disabled one. A disabled button keeps the dim face. Scoped to this card only. */
+#winnings-body .win-steps .rite-btn:not([disabled]){color:var(--gold-burnished);border-color:var(--gold-burnished);
+  background:linear-gradient(180deg,rgba(58,46,28,.7),rgba(26,22,17,.7));
+  box-shadow:0 0 26px rgba(232,147,58,.28),inset 0 0 12px rgba(232,147,58,.12)}
+#winnings-body .win-steps .rite-btn:not([disabled]) .win-step-num{border-color:var(--gold-burnished);color:var(--gold-burnished)}
+/* WIN-SHOW-1 (ruling 2) — the figure shown before any signing */
+.win-won-k{font-size:.86rem;color:var(--ink-2);letter-spacing:.02em;margin-bottom:2px}
+.win-won-note{margin-top:4px}
 
 /* ── AFFILIATE-1 rung 3 — the combined Withdraw card's two lines, and the Torana Invites card. ── */
 .win-parts{display:flex;flex-direction:column;gap:4px;margin:12px 0 2px}

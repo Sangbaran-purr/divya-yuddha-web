@@ -301,7 +301,7 @@ async function run() {
     ok("TX2 · dashboard: the drop says POL pays the fee; no 'affiliate' cash-out lines; the two rates are explained",
        dj.indexOf("no approval needed, just a little POL for the network fee.") >= 0 && dj.indexOf("for this region") < 0 &&
        dj.indexOf("Cash payouts are made through the affiliate platform") < 0 &&
-       dj.indexOf("Cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable.") >= 0 &&
+       dj.indexOf("Staking-rewards cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable.") >= 0 &&   // WIN-SHOW-1 ruling 3: the line names its desk
        dj.indexOf("the fixed rate for staking rewards. (Game winnings and invite rewards withdraw at 0.008 on the Withdraw card.)") >= 0);
     const t = R("treasury.html"), tj = R("js/treasury.js");
     ok("TX3 · treasury: the Torana is named, sold in the store (not forged at the rite); the filters are labelled",

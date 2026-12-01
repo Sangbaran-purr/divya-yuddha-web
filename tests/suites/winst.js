@@ -46,7 +46,10 @@ async function open(o, dashSrc, chainOpts) {
   await h.w.DYWallet.connect(); await H.sleep(500);
   return { c, h, w: h.w, s };
 }
-async function ask(w) { w.document.querySelector("#win-coupon").click(); await H.sleep(900); }
+// WIN-SHOW-1 (owner ruling 2026-12-01 22:38): ONE button — a press signs, fetches the approval and opens the confirm
+async function ask(w) { w.document.querySelector("#win-redeem").click(); await H.sleep(900); }
+const confirmOpen = (w) => w.document.querySelector("#ov-confirm").classList.contains("show");
+const resting = (w) => !confirmOpen(w) && w.document.querySelector("#win-redeem").disabled === false;
 
 async function run() {
   console.log("\n── WINNINGS-INSTANT-1 · the capped, instant withdraw card ──");
@@ -62,7 +65,7 @@ async function run() {
     ok("WI2 · raised to 150 on the bot, the page says 150 — nothing to change on the site", card(b.w).indexOf(S.CAP(150)) >= 0 && card(b.w).indexOf(S.CAP(100)) < 0, card(b.w).slice(0, 300));
     H.teardown(b.h);
     const d = await open({ policyFails: true, cum: 100n * USD, view: view({}) });
-    ok("WI3 · the bot's cap unreadable: no cap line at all (never a guessed number), and the card still works", !/Up to USD/.test(card(d.w)) && !!d.w.document.querySelector("#win-coupon"));
+    ok("WI3 · the bot's cap unreadable: no cap line at all (never a guessed number), and the card still works", !/Up to USD/.test(card(d.w)) && !!d.w.document.querySelector("#win-redeem") && !d.w.document.querySelector("#win-redeem").disabled);
     H.teardown(d.h);
   }
 
@@ -73,8 +76,7 @@ async function run() {
     const t = card(a.w);
     ok("WI4 · OVER THE CAP: \"You've won 31,250.00 DYC. You can withdraw up to USD 100 now; the rest becomes available with your next withdrawal, 24 hours after this one.\"",
        t.indexOf("You've won 31,250.00 DYC. You can withdraw up to USD 100 now; the rest becomes available with your next withdrawal, 24 hours after this one.") >= 0 && /12,500\.00/.test(t), t.slice(0, 500));
-    a.w.document.querySelector("#win-redeem").click(); await H.sleep(600);
-    a.w.document.querySelector("#ov-confirm-go").click();
+    a.w.document.querySelector("#ov-confirm-go").click();   // the one press already opened the confirm
     await H.until(async () => (await a.c.desk.redeemed(a.c.player.address)) > 0n, 25000, "the redemption to land");
     ok("WI5 · and the withdrawal pays exactly the capped USD 100 on the real desk", (await a.c.usdt.balanceOf(a.c.player.address)) === 100000000n, String(await a.c.usdt.balanceOf(a.c.player.address)));
     ok("WI5b · after it lands, the over-the-cap line is gone (its view is spent with the approval)", !a.w.document.querySelector("#win-over"));
@@ -88,7 +90,7 @@ async function run() {
     const t = card(a.w);
     ok("WI6 · HELD: \"8,100.00 DYC of your winnings is under a routine check before it can be withdrawn. Nothing is lost: it stays yours and is released after the check.\"",
        t.indexOf("8,100.00 DYC of your winnings is under a routine check before it can be withdrawn. Nothing is lost: it stays yours and is released after the check.") >= 0, t.slice(0, 500));
-    ok("WI6b · and no approval is held, so step 2 stays shut", a.w.document.querySelector("#win-redeem").disabled === true);
+    ok("WI6b · and no approval is held: no confirm is offered, the card rests with its button live for a clean next press", resting(a.w));
     H.teardown(a.h);
   }
 
@@ -96,9 +98,9 @@ async function run() {
   {
     const a = await open({ refuse: "DESK_LOW", view: view({ unpaidWei: String(100n * USD), nowWei: String(100n * USD) }) });
     await ask(a.w);
-    ok("WI7 · DESK SHORT: the page says \"" + S.LOW + "\" (the site's ruled sentence, not the bot's words) and step 2 stays shut",
+    ok("WI7 · DESK SHORT: the page says \"" + S.LOW + "\" (the site's ruled sentence, not the bot's words)",
        txt(a.w, "#ov-fail-msg").indexOf(S.LOW) >= 0 || a.w.document.body.textContent.indexOf(S.LOW) >= 0, txt(a.w, "#ov-fail-msg"));
-    ok("WI7b · step 2 stays shut", a.w.document.querySelector("#win-redeem").disabled === true);
+    ok("WI7b · no confirm is offered, nothing is sent, and the card rests", resting(a.w) && (await a.c.desk.redeemed(a.c.player.address)) === 0n);
     H.teardown(a.h);
   }
 
@@ -106,7 +108,6 @@ async function run() {
   {
     const a = await open({ cum: 100n * USD, view: view({ unpaidWei: String(100n * USD), nowWei: String(100n * USD) }) }, null, { reserve: 30n * 1000000n });
     await ask(a.w);
-    a.w.document.querySelector("#win-redeem").click(); await H.sleep(600);
     const go = a.w.document.querySelector("#ov-confirm-go"); if (go) go.click();
     await H.sleep(2500);
     const body = a.w.document.body.textContent;

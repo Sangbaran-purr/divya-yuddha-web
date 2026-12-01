@@ -257,6 +257,13 @@ window.DYDash = (function () {
   var W_FACILITY = "Withdrawals are available while the desk's USDT reserve lasts. This is a facility, not an entitlement.";
   var W_DORMANT = "Withdrawals are not yet open. The desk opens when the reserve is funded.";
   var W_FRESH = "A win needs a few minutes on chain before it can be withdrawn.";
+  // WIN-SHOW-1 (owner rulings 2026-12-01, docs/DASHBOARD_DESIGN_v1.md §18) — the figure shown BEFORE any signing
+  var W_WON = "Won at the tables, not yet withdrawn";
+  var W_NOTHING_SENT = "Nothing was sent";                                                        // the result box's title when nothing went to the chain
+  var W_DECLINED_SIG = "You declined the signature in your wallet. Nothing was sent.";
+  var W_DECLINED_TX = "You declined the transaction in your wallet. Nothing was sent.";
+  function winFail(msg) { failBox(msg, W_NOTHING_SENT); }                                         // the Withdraw card, nothing sent
+  var W_WON_NOTE = "Press Withdraw as USDT to see exactly what you can withdraw today. Nothing moves until you confirm.";
   // WINNINGS-INSTANT-1 (owner rulings 2026-10-30, D8 — approved word for word; pinned by mp/copyproof.js). The cap is the
   // bot's setting (WINNINGS_DAILY_CAP_USD), read from /winnings/policy — never a number written into this page.
   var W_CAP = function (cap) { return "Up to USD " + cap + " of winnings per withdrawal."; };
@@ -912,7 +919,7 @@ window.DYDash = (function () {
         ? "<button class='btn-g btn-block' id='act-cashout' style='margin-top:10px'" + (roiCol > 0n && deskFunded ? "" : " disabled") + ">Cash Out (USDT)<br><span style='font-size:.8rem;opacity:.85'>" +
           fmt(roiCol) + " DYC → " + (data.cashoutUsdt != null ? fmt(data.cashoutUsdt, 6) : "—") + " USDT</span></button>" +
           "<div class='desk-status " + (deskFunded ? "funded" : "empty") + "'><span class='dot'></span>" +
-          (deskFunded ? "Desk Funded <span style='opacity:.7'>(sufficient USDT reserve)</span>" : "Cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable.") + "</div>"
+          (deskFunded ? "Desk Funded <span style='opacity:.7'>(sufficient USDT reserve)</span>" : "Staking-rewards cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable.") + "</div>"
         : "<div class='note'>Cash-out desk not yet live.</div>");
     if ($("act-rclaim")) $("act-rclaim").onclick = freshThen(actClaimRewards);
     if ($("act-cashout")) $("act-cashout").onclick = freshThen(actCashOut);
@@ -1004,6 +1011,7 @@ window.DYDash = (function () {
       var d = {};
       d.now = blk ? Number(blk.timestamp) : Math.floor(Date.now() / 1000);
       if (got[1] != null) d.pol = got[1];
+      d.blockNum = blk ? Number(blk.number) : null;   // WIN-SHOW-1: bounds the escrow read below
       // LIQUID
       if (!c.dycoin || !ok("liq")) d.liqErr = true; else { d.liquid = v("liq"); d.dycDec = g ? g.dycDec : 18; }
       // VESTING — every figure, or the busy face
@@ -1130,6 +1138,7 @@ window.DYDash = (function () {
       renderBuy();
       renderRedeem();
       wireReadRetry();
+      loadWinTables().then(renderWinnings);   // WIN-SHOW-1: one bounded escrow read, then the Withdraw card's figure
     }, readFailed);
   }
   // a wallet event: re-read only when the wallet itself changed (connect, switch, network) — and then only its own figures
@@ -1218,7 +1227,11 @@ window.DYDash = (function () {
     $("ov-pending").classList.toggle("show", on);
     if (title) $("ov-pending-title").textContent = title;
   }
-  function failBox(msg) {
+  // WIN-SHOW-1 wording round (owner, 2026-12-02): the box's title may be given. Without one it is today's title, for
+  // every flow but the Withdraw card's (which says "Nothing was sent" whenever nothing went to the chain).
+  var FAIL_TITLE = "⚠ Transaction failed";
+  function failBox(msg, title) {
+    var ft = document.querySelector("#ov-fail h3"); if (ft) ft.textContent = title || FAIL_TITLE;
     $("ov-fail-msg").textContent = msg;
     $("ov-fail").classList.add("show");
     $("ov-fail-close").onclick = function () { $("ov-fail").classList.remove("show"); };
@@ -1834,6 +1847,67 @@ window.DYDash = (function () {
   // print a six-decimal token as "7.20" and quietly drop what the desk actually pays.
   function usdtFor(dycWei) { return fmt(BigInt(dycWei) / 125000000000000n, 6, 6); }  // the desk's own RATE_DIVISOR
 
+  // WIN-SHOW-1 (owner rulings 2026-12-01) — WHAT THIS WALLET HAS WON AT STAKED TABLES, worked out from the chain, shown on
+  // the Withdraw card BEFORE any signing. ONE eth_getLogs on the live StakeEscrow through the read proxy, bounded by its
+  // start block and the block the combined read answered at; read only with a wallet connected and the card live. The
+  // rule is the winnings service's own (approval-bot src/winnings/deriver.js THE CREDIT RULE): for each SETTLED match
+  // this wallet won, credit stake − stake/10 when the LOSER's stake was liquid (aWins = WIN_A or FORFEIT_B; the loser's
+  // source = aWins ? the joiner's : the opener's); draws, cancels, aborts and wins against a non-liquid stake credit
+  // nothing; a rake that is not stake/10 (0 on a draw) refuses the figure, as the service refuses. Then the winnings
+  // already withdrawn (WinningsDesk.redeemed, from the combined read) are subtracted, floored at 0. The retired escrow is
+  // not read (the proxy does not serve it — accepted). Any failure → no figure (the card as before); a figure is never
+  // guessed. After the wallet signs, the service's own figures replace it and rule.
+  var WIN_ESCROW_FROM = 93667455;   // the live StakeEscrow's deploy block (config.js stakeEscrow; W3-RAKE-1)
+  var ESCROW_EVENTS = ["event MatchOpened(uint256 indexed id, address indexed opener, uint256 stake, address expectedOpponent, uint8 source)",
+    "event MatchJoined(uint256 indexed id, address indexed joiner, uint8 source)", "event MatchSettled(uint256 indexed id, uint8 result, address winner, uint256 rake)"];
+  var winTables = null;   // { addr, wei } — wei null = the read failed or refused
+  function escrowCfg() {
+    var e = (window.DY_CONFIG && window.DY_CONFIG.stakeEscrow) || {};
+    var o = null; try { o = window.localStorage.getItem("dyhall::stakeEscrowAddress"); } catch (x) {}
+    return { address: o || e.address || null, from: e.deployBlock || WIN_ESCROW_FROM };
+  }
+  function winTablesWei(logs, me) {
+    var iface = new ethersRef.Interface(ESCROW_EVENTS), ZERO = "0x0000000000000000000000000000000000000000";
+    var op = {}, jn = {}, st = {};
+    for (var k = 0; k < logs.length; k++) {
+      var ev = null; try { ev = iface.parseLog(logs[k]); } catch (x) {}
+      if (!ev) continue;
+      var id = ev.args.id.toString();
+      if (ev.name === "MatchOpened") op[id] = { who: String(ev.args.opener).toLowerCase(), stake: ev.args.stake, src: Number(ev.args.source) };
+      else if (ev.name === "MatchJoined") jn[id] = { who: String(ev.args.joiner).toLowerCase(), src: Number(ev.args.source) };
+      else st[id] = { result: Number(ev.args.result), winner: String(ev.args.winner).toLowerCase(), rake: ev.args.rake };
+    }
+    var won = 0n;
+    for (var sid in st) {
+      if (!Object.prototype.hasOwnProperty.call(st, sid)) continue;
+      var s = st[sid], o = op[sid], j = jn[sid];
+      if (!o || !j) return null;                                   // a settled match without its open or join: refuse
+      var isDraw = s.winner === ZERO.toLowerCase();
+      if (s.rake !== (isDraw ? 0n : o.stake / 10n)) return null;   // the service's rake check: refuse, never guess
+      if (isDraw || s.winner !== me) continue;
+      var aWins = s.result === 0 || s.result === 4;
+      if ((aWins ? j.src : o.src) !== 0) continue;                 // won against a non-liquid stake: not counted
+      won += o.stake - o.stake / 10n;
+    }
+    return won;
+  }
+  function loadWinTables() {
+    var addr = W.state.address, me = String(addr || "").toLowerCase(), e = escrowCfg();
+    winTables = null;
+    if (!isConnected() || winDormant() || !e.address || !data || data.blockNum == null) return Promise.resolve();
+    return W.readProvider().getLogs({ address: e.address, fromBlock: e.from, toBlock: data.blockNum,
+        topics: [["MatchOpened", "MatchJoined", "MatchSettled"].map(function (n) { return new ethersRef.Interface(ESCROW_EVENTS).getEvent(n).topicHash; })] })
+      .then(function (logs) { winTables = { addr: me, wei: winTablesWei(logs, me) }; },
+            function () { winTables = { addr: me, wei: null }; });
+  }
+  // the figure for the card: won − already withdrawn, or null (nothing to show)
+  function winTablesFigure() {
+    var me = String(W.state.address || "").toLowerCase();
+    if (!winTables || winTables.addr !== me || winTables.wei == null || !data.win || data.winErr) return null;
+    var red = BigInt(data.win.redeemed || 0), v = winTables.wei > red ? winTables.wei - red : 0n;
+    return v > 0n ? v : null;
+  }
+
   function renderWinnings() {
     renderInvites();                              // the invites card rides every repaint of its sibling
     renderTorana();                               // TORANA-AUTO-1: and so does the Torana panel
@@ -1866,9 +1940,14 @@ window.DYDash = (function () {
     var wTxt = parts ? fmt(parts.w, dec) + " DYC" : "—";
     var iTxt = parts ? fmt(parts.i, dec) + " DYC" : "—";
 
+    var won = (!parts && !unknown) ? winTablesFigure() : null;   // WIN-SHOW-1: before signing only; the service's figures rule after
     var h = "<p class='win-lead'>" + esc(V_LEAD) + "</p>"
-      + "<div class='win-amt'>" + amtTxt + "<span class='u'>DYC</span></div>"
-      + "<div class='win-usdt'>" + (usdTxt === "—" ? "—" : "&#8776; " + usdTxt + " USDT") + "</div>"
+      + (won != null
+        ? "<div class='win-won' id='win-won'><div class='win-won-k'>" + esc(W_WON) + "</div>"
+          + "<div class='win-amt'>" + fmt(won, dec) + "<span class='u'>DYC</span></div>"
+          + "<p class='win-note win-won-note'>" + esc(W_WON_NOTE) + "</p></div>"
+        : "<div class='win-amt'>" + amtTxt + "<span class='u'>DYC</span></div>"
+          + "<div class='win-usdt'>" + (usdTxt === "—" ? "—" : "&#8776; " + usdTxt + " USDT") + "</div>")
       + "<div class='win-parts'>"
       + "<div class='win-part'><span class='win-part-k'>Winnings</span><span class='win-part-v' id='win-part-w'>" + wTxt + "</span></div>"
       + "<div class='win-part'><span class='win-part-k'>Invite rewards</span><span class='win-part-v' id='win-part-i'>" + iTxt + "</span></div>"
@@ -1894,29 +1973,46 @@ window.DYDash = (function () {
       h += "<p class='win-note win-wait'>" + esc(W_REOPENS(whenText(winReopensAt()))) + "</p>";
     }
 
+    // WIN-SHOW-1 (owner ruling 2026-12-01 22:38) — ONE button. Pressing it asks the wallet for the free signature (a FRESH
+    // approval from the service, every press), shows what the service approved, asks for ONE confirm, then sends the
+    // withdrawal. Shut only while a press is running, the desk is paused, or the 24-hour wait is on.
     h += "<div class='win-steps'>"
-      + "<button class='rite-btn' id='win-coupon'" + (winBusy || data.win && data.win.paused ? " disabled" : "") + ">"
-      + "<span class='win-step-num'>1</span>" + (winCoupon ? "Approval received" : "Request approval") + "</button>"
-      + "<button class='rite-btn' id='win-redeem'" + (winCoupon && !winInCooldown() && !unknown ? "" : " disabled") + ">"
-      + "<span class='win-step-num'>2</span>Withdraw as USDT</button>"
+      + "<button class='rite-btn' id='win-redeem'" + (winBusy || (data.win && data.win.paused) || winInCooldown() ? " disabled" : "") + ">"
+      + "Withdraw as USDT</button>"
       + "</div>"
       + "<p class='win-note'>" + esc(W_LEAD) + " " + esc(W_TREASURY) + "</p>"
       + "<p class='win-note'>" + esc(V_INVITE_NOTE) + "</p>"
       + "<p class='win-note'>" + esc(W_FACILITY) + " " + esc(W_FRESH) + "</p>";
 
     host.innerHTML = h;
-    if ($("win-coupon")) $("win-coupon").onclick = freshThen(actWinningsCoupon);
-    // STEP 2 IS UNREACHABLE WITHOUT STEP 1: the handler is only attached when a coupon is actually held.
-    if ($("win-redeem") && winCoupon) $("win-redeem").onclick = freshThen(actWinningsRedeem);
+    // THE ONE BUTTON: every press starts clean and asks for a FRESH approval before any transaction can be asked for.
+    if ($("win-redeem")) $("win-redeem").onclick = freshThen(actWithdraw);
   }
 
   // STEP 1 — prove the wallet, then ask the service for a signed cumulative. Nothing but the signed challenge
   // leaves the page; the service decides the address by RECOVERING it, so nothing this page claims is trusted.
+  // WIN-SHOW-1 — THE ONE BUTTON'S PRESS. The checks that need no wallet come first (paused, the 24-hour wait, POL for the
+  // fee); then the free signature for a FRESH approval (never one left from an earlier press); then the service's signed
+  // amounts on the card and ONE confirm; then the withdrawal. Whatever stops it — a refusal, nothing or too little
+  // approved, a declined signature or transaction, an unreachable service, Cancel — the card returns to its resting
+  // state (no approval held, the button live), so the next press starts cleanly.
+  function winRest() { winCoupon = null; winBusy = false; renderWinnings(); }   // the service's held/cap view (a refusal carries it) stays on the card; a new press clears it
+  function actWithdraw() {
+    if (winBusy || !winSvcBase()) return;
+    if (data.win && data.win.paused) { winFail(SVC_PLAIN.ISSUANCE_PAUSED); return; }
+    if (winInCooldown()) { winFail(W_REOPENS(whenText(winReopensAt()))); return; }
+    var pg = polGuard(); if (pg) { winFail(pg); return; }   // the withdrawal will need POL for its fee: say so before signing
+    winCoupon = null; winView = null;                        // a FRESH approval, every press
+    actWinningsCoupon().then(function (got) { if (got) actWinningsRedeem(); });
+  }
+
+  // the free signature → the service's approval. Resolves true with winCoupon set, or false having said why (and rested).
   function actWinningsCoupon() {
-    var base = winSvcBase(); if (!base) return;
+    var base = winSvcBase(); if (!base) return Promise.resolve(false);
     winBusy = true; renderWinnings();
-    var done = function () { winBusy = false; renderWinnings(); };
-    fetch(base + "/winnings/challenge", { cache: "no-store" })
+    var gotIt = false;
+    var done = function () { if (gotIt) renderWinnings(); else winRest(); return gotIt; };   // approved: the amounts show, the button stays shut until the press ends
+    return fetch(base + "/winnings/challenge", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(function (ch) {
         if (!ch || !ch.nonce || !ch.message) throw new Error("no challenge");
@@ -1933,22 +2029,23 @@ window.DYDash = (function () {
         });
       })
       .then(function (res) {
-        if (res && res.__timeout) { failBox(SVC_PLAIN.WARMING); return done(); }   // BOT-COLDSCAN-1: past the limit
+        if (res && res.__timeout) { winFail(SVC_PLAIN.WARMING); return done(); }   // BOT-COLDSCAN-1: past the limit
         winView = res && res.winnings ? res.winnings : null;   // WINNINGS-INSTANT-1: the cap/held view rides refusals too
         if (!res || res.refused) {
           // the SITE's ruled sentence wins for a known reason (rung 3 owns this copy); the service's own words
           // stand in only for a reason this page has never heard of
-          failBox(SVC_PLAIN[res && res.refused] || (res && res.sentence) || "Withdrawals are unavailable right now.");
+          winFail(SVC_PLAIN[res && res.refused] || (res && res.sentence) || "Withdrawals are unavailable right now.");
           return done();
         }
         winCoupon = { coupon: res.coupon, signature: res.signature,
                       cumulativeWinningsWei: res.cumulativeWinningsWei, cumulativeInviteWei: res.cumulativeInviteWei || "0" };
-        done();
+        gotIt = true;
+        return done();
       })
       .catch(function (e) {
-        if (e && (e.code === 4001 || e.code === "ACTION_REJECTED")) failBox("You declined the signature in your wallet.");
-        else failBox(SVC_PLAIN.DERIVER_SHORT_READ);
-        done();
+        if (e && (e.code === 4001 || e.code === "ACTION_REJECTED")) winFail(W_DECLINED_SIG);
+        else winFail(SVC_PLAIN.DERIVER_SHORT_READ);
+        return done();
       });
   }
 
@@ -1957,23 +2054,21 @@ window.DYDash = (function () {
   // plain words, decode failures in the WINNINGS context so the desk answers in its own words. Never reached without
   // a coupon the service actually returned.
   function actWinningsRedeem() {
-    if (!winCoupon) return;                       // structurally unreachable: the handler is not attached without one
+    if (!winCoupon) return;                       // only ever reached with the approval this press just fetched
     var c = cfg(), parts = winParts();
-    if (!parts || parts.total === 0n) { failBox(SVC_PLAIN.NOTHING_TO_WITHDRAW); return; }
-    if (data.win && parts.total < BigInt(data.win.min)) { failBox(ERR_WINNINGS.BelowMinimum); return; }
-    if (winInCooldown()) { failBox(W_REOPENS(whenText(winReopensAt()))); return; }
-    var pg = polGuard(); if (pg) { failBox(pg); return; }   // MP-FIX-3A: a gas-short wallet hears about POL, not DYC
+    if (!parts || parts.total === 0n) { winFail(SVC_PLAIN.NOTHING_TO_WITHDRAW); winRest(); return; }
+    if (data.win && parts.total < BigInt(data.win.min)) { winFail(ERR_WINNINGS.BelowMinimum); winRest(); return; }
+    if (winInCooldown()) { winFail(W_REOPENS(whenText(winReopensAt()))); winRest(); return; }
+    var pg = polGuard(); if (pg) { winFail(pg); winRest(); return; }   // MP-FIX-3A: a gas-short wallet hears about POL, not DYC
 
     var dec = data.dycDec || 18;
     var wTxt = fmt(parts.w, dec), iTxt = fmt(parts.i, dec), dycTxt = fmt(parts.total, dec), usdTxt = usdtFor(parts.total);
     var sentence = parts.i === 0n ? W_CONFIRM("<b>" + wTxt + "</b>", "<b>" + usdTxt + "</b>")
       : parts.w === 0n ? V_CONFIRM_INVITE("<b>" + iTxt + "</b>", "<b>" + usdTxt + "</b>")
       : V_CONFIRM_BOTH("<b>" + wTxt + "</b>", "<b>" + iTxt + "</b>", "<b>" + usdTxt + "</b>");
-    confirmStep("Withdraw", sentence,
-      "raw in: winnings " + parts.w.toString() + " wei, invite rewards " + parts.i.toString() + " wei"
-    ).then(function (go) {
-      if (!go) return;
-      var redeemTx = null;
+    confirmStep("Withdraw", sentence, "").then(function (go) {   // WIN-SHOW-1 wording round: no raw line on this confirm
+      if (!go) { winRest(); return; }             // Cancel: nothing was asked of the wallet; the card rests
+      var redeemTx = null, sentAny = false;       // did any transaction of this press reach the chain?
       withEthers().then(function () {
         var provider = new ethersRef.BrowserProvider(window.ethereum);
         return provider.getSigner().then(function (signer) {
@@ -1992,7 +2087,7 @@ window.DYDash = (function () {
                   step++; pending(true, "Step " + step + " of " + nSteps + " — Approve DYC");
                   $("ov-pending-msg").textContent = "Your wallet will ask to approve " + wTxt + " DYC so the desk can take it. Nothing is withdrawn yet.";
                   return dyc.approve.staticCall(c.winningsDesk, parts.w).then(function () {
-                    return dyc.approve(c.winningsDesk, parts.w, gasOv(fo, GAS.approve)).then(function (tx) { return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS); });
+                    return dyc.approve(c.winningsDesk, parts.w, gasOv(fo, GAS.approve)).then(function (tx) { sentAny = true; return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS); });
                   });
                 });
               }
@@ -2003,6 +2098,7 @@ window.DYDash = (function () {
                             winCoupon.coupon.deadline, winCoupon.signature];
                 return wd.redeem.staticCall.apply(wd.redeem, args).then(function () {
                   return wd.redeem.apply(wd, args.concat([gasOv(fo, GAS.winRedeem)])).then(function (tx) {
+                    sentAny = true;
                     persistPending(tx.hash, "Cashed Out", W.state.address);
                     return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS).then(function (rc) {
                       redeemTx = tx.hash;
@@ -2016,8 +2112,9 @@ window.DYDash = (function () {
               });
               return chain.then(function () {
                 pending(false);
-                winCoupon = null;                 // the approval is spent; step 2 is unreachable again until step 1
+                winCoupon = null;                 // the approval is spent; the next press asks for a fresh one
                 winView = null;                   // WINNINGS-INSTANT-1: its cap/held view is spent with it
+                winBusy = false;                  // WIN-SHOW-1: the press is over
                 refresh();
                 toast("Withdrawn — " + usdTxt + " USDT is in your wallet.", redeemTx);
               });
@@ -2026,8 +2123,12 @@ window.DYDash = (function () {
         });
       }).catch(function (e) {
         pending(false);
+        winRest();                                // the approval is dropped: the next press asks for a fresh one
         if (e === "stop") return;
-        failBox(decodeErr(e, "winnings"));        // the desk's own sentences, never the DropDesk's
+        var declined = e && (e.code === 4001 || e.code === "ACTION_REJECTED");
+        // "Nothing was sent" only when no transaction of this press reached the chain; a sent one keeps today's title
+        if (!sentAny) winFail(declined ? W_DECLINED_TX : decodeErr(e, "winnings"));
+        else failBox(decodeErr(e, "winnings"));   // the desk's own sentences, never the DropDesk's
       });
     });
   }

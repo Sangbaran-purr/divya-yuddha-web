@@ -312,6 +312,7 @@ async function dashboardPage(c, player, opts) {
   if (c.addrs && c.addrs.nft) w.DY_CONFIG.contracts.accessNFT = c.addrs.nft;
   w.DY_CONFIG.contracts.toranaClaim = null;   // DASH-READS-1: hermetic — the config.js fallback is the MAINNET claim; a test names its own (opts.contracts)
   w.DY_CONFIG.contracts.cardUsdStore = opts.cardUsdStore || null;   // hermetic: never the mainnet card store unless a test asks
+  w.DY_CONFIG.stakeEscrow = opts.stakeEscrow || { address: null };   // WIN-SHOW-1 — hermetic: never the mainnet escrow unless a test names one ({address, deployBlock})
   // ICO-SIMPLE-1 — hermetic presale road: the voucher door is OFF unless a test points it somewhere (never the real bot),
   // and a test may name its own sale/coins (opts.contracts) and swap in a mutated dashboard.js (opts.dashSrc)
   w.DY_MF_CONFIG.presaleVoucherUrl = opts.presaleVoucherUrl || null;

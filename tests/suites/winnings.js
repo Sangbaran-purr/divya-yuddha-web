@@ -71,7 +71,7 @@ async function run() {
     ok("D6 · DORMANT MEANS SILENT — no request to the service was made",
        w.__fetches.filter((u) => /winnings/.test(u)).length === 0, JSON.stringify(w.__fetches));
     ok("D7 · and no withdraw button is offered at all",
-       !w.document.querySelector("#win-coupon") && !w.document.querySelector("#win-redeem"));
+       !w.document.querySelector("#win-coupon") && !w.document.querySelector("#win-redeem"));   // (dormant: no button at all)
     ok("D8 · the four balances are untouched by the new card",
        !!w.document.querySelector("#card-liquid") && !!w.document.querySelector("#card-vesting")
        && !!w.document.querySelector("#card-staked") && !!w.document.querySelector("#card-rewards"));
@@ -85,33 +85,29 @@ async function run() {
     const h = await H.dashboardPage(c, c.player, { winnings: { desk: c.addrs.desk, service: "https://bot.test" }, svc: s.stub });
     const w = h.w;
     await connect(w);
-    ok("L1 · live, the card offers step 1 and keeps step 2 shut", !!w.document.querySelector("#win-coupon") && w.document.querySelector("#win-redeem").disabled === true);
+    // WIN-SHOW-1 (owner ruling 2026-12-01 22:38): ONE button. A press signs for a FRESH approval, shows the service's
+    // amounts, asks ONE confirm, then withdraws. "Request approval" is gone.
+    ok("L1 · live, the card offers ONE button, \"Withdraw as USDT\", and it is live", !w.document.querySelector("#win-coupon") && !!w.document.querySelector("#win-redeem")
+       && w.document.querySelector("#win-redeem").disabled === false && /^Withdraw as USDT$/.test(txt(w, "#win-redeem").trim()));
     ok("L2 · nothing is asked of the service until the player asks", s.seen.challenge === 0 && s.seen.coupon === 0);
 
-    // THE ORDER IS THE SAFETY: step 2 has no handler until a coupon exists.
-    // THE ORDER HAS TWO GUARDS AND BOTH ARE PROVEN. (a) the handler is only attached when a coupon is held;
-    // (b) the function itself returns early without one. Testing only (a) lets a mutant that removes it survive,
-    // because (b) silently covers for it - which is exactly what happened to an earlier version of this check.
+    // THE ORDER IS THE SAFETY, NOW INSIDE ONE PRESS: no transaction is reachable without THIS press's approval.
     const before = await c.desk.redeemed(c.player.address);
-    const btn = w.document.querySelector("#win-redeem");
-    ok("L3a · step 2 is disabled before an approval exists", btn.disabled === true);
-    btn.removeAttribute("disabled");        // force it open: the in-function guard must still refuse
-    btn.click();
-    await settle(w);
-    ok("L3b · CEREMONY ORDER — even a force-enabled withdraw does nothing on chain without an approval",
-       (await c.desk.redeemed(c.player.address)) === before);
     const dashSrc = fs.readFileSync(path.join(SITE, "js/dashboard.js"), "utf8");
-    ok("L3c · and the handler is only wired when a coupon is actually held",
-       /if \(\$\("win-redeem"\) && winCoupon\)/.test(dashSrc));
+    ok("L3a · the press drops any earlier approval before asking for a fresh one",
+       /winCoupon = null; winView = null;\s+\/\/ a FRESH approval, every press/.test(dashSrc));
+    ok("L3b · CEREMONY ORDER — nothing has moved on chain before the press", (await c.desk.redeemed(c.player.address)) === before);
+    ok("L3c · the withdrawal is reached only through the approval this press fetched",
+       /actWinningsCoupon\(\)\.then\(function \(got\) \{ if \(got\) actWinningsRedeem\(\); \}\);/.test(dashSrc));
     // The SECOND guard is defence-in-depth and its behaviour is unobservable from the page, precisely because the
     // first guard shields it: with no handler attached, a click never reaches the function. So it is pinned in
     // source rather than claimed to be exercised - stated plainly instead of dressed up as a behavioural check.
     ok("L3d · the redeem function ALSO refuses on its own, without a coupon (pinned, not exercised)",
        /function actWinningsRedeem\(\) \{\s*\n\s*if \(!winCoupon\) return;/.test(dashSrc));
 
-    w.document.querySelector("#win-coupon").click();
+    w.document.querySelector("#win-redeem").click();
     await settle(w, 900);
-    ok("L4 · step 1 asked for a challenge and posted a signature", s.seen.challenge === 1 && s.seen.coupon === 1);
+    ok("L4 · the press asked for a challenge and posted a signature", s.seen.challenge === 1 && s.seen.coupon === 1);
     ok("L5 · THE REQUEST CARRIES NO WALLET FIELD — the service recovers it",
        s.seen.bodies.length === 1 && s.seen.bodies[0].wallet === undefined && !!s.seen.bodies[0].signature,
        JSON.stringify(s.seen.bodies[0]));
@@ -119,12 +115,10 @@ async function run() {
     ok("L6 · and the signature recovers to the CONNECTED wallet", sigOk.toLowerCase() === c.player.address.toLowerCase(), sigOk);
 
     const t2 = cardText(w);
-    ok("L7 · the withdrawable figure and its USDT value are shown", /900\.00/.test(t2) && /7\.200000/.test(t2), t2.slice(0, 200));
-    ok("L8 · step 2 is now open", w.document.querySelector("#win-redeem").disabled === false);
+    ok("L7 · the service's approved figure and its USDT value are on the card", /900\.00/.test(t2) && /7\.200000/.test(t2), t2.slice(0, 200));
+    ok("L8 · ONE confirm is open, and the button is shut while it is", w.document.querySelector("#ov-confirm").classList.contains("show") && w.document.querySelector("#win-redeem").disabled === true);
 
     // the whole ceremony, to a confirmed redeem on the real desk
-    w.document.querySelector("#win-redeem").click();
-    await settle(w, 600);
     const go = w.document.querySelector("#ov-confirm-go");
     ok("L9 · the confirm states DYC out, USDT in, and the treasury",
        /Withdraw/.test(txt(w, "#ov-confirm-body")) && /900\.00/.test(txt(w, "#ov-confirm-body"))
@@ -173,7 +167,7 @@ async function run() {
       const h = await H.dashboardPage(c, c.player, { winnings: { desk: c.addrs.desk, service: "https://bot.test" }, svc: s.stub });
       const w = h.w;
       await connect(w);
-      w.document.querySelector("#win-coupon").click();
+      w.document.querySelector("#win-redeem").click();
       await settle(w, 800);
       ok("S · " + reason + " reaches the player as its ruled sentence", txt(w, "#ov-fail-msg").indexOf(sentence) >= 0, txt(w, "#ov-fail-msg"));
       H.teardown(h);
@@ -186,10 +180,8 @@ async function run() {
     const h = await H.dashboardPage(c, c.player, { winnings: { desk: c.addrs.desk, service: "https://bot.test" }, svc: s.stub });
     const w = h.w;
     await connect(w);
-    w.document.querySelector("#win-coupon").click();
-    await settle(w, 900);
     w.document.querySelector("#win-redeem").click();
-    await settle(w, 600);
+    await settle(w, 900);
     if (w.document.querySelector("#ov-confirm-go")) { w.document.querySelector("#ov-confirm-go").click(); await settle(w, 1500); }
     ok("S · ReserveInsufficient reaches the player as the desk's sentence",
        /reserve can't cover this right now/.test(txt(w, "#ov-fail-msg")), txt(w, "#ov-fail-msg"));
@@ -202,10 +194,8 @@ async function run() {
     const h = await H.dashboardPage(c, c.player, { winnings: { desk: c.addrs.desk, service: "https://bot.test" }, svc: s.stub });
     const w = h.w;
     await connect(w);
-    w.document.querySelector("#win-coupon").click();
-    await settle(w, 900);
     w.document.querySelector("#win-redeem").click();
-    await settle(w, 600);
+    await settle(w, 900);
     if (w.document.querySelector("#ov-confirm-go")) { w.document.querySelector("#ov-confirm-go").click(); await settle(w, 1500); }
     const msg = txt(w, "#ov-fail-msg");
     ok("S · AN EXPIRED APPROVAL SAYS 4 HOURS", /Approvals last 4 hours/.test(msg), msg);
@@ -221,10 +211,10 @@ async function run() {
       ls: { "dymf::config": JSON.stringify({ svcTimeoutMs: 1500 }) } });
     const w = h.w;
     await connect(w);
-    w.document.querySelector("#win-coupon").click();
+    w.document.querySelector("#win-redeem").click();
     await settle(w, 2600);
-    ok("S · TIME LIMIT — a bot that never answers ends in the warming sentence, and step 1 is offered again (no endless spinner)",
-       txt(w, "#ov-fail-msg") === "Withdrawals are waking up - try again in a minute. Nothing is lost." && !!w.document.querySelector("#win-coupon") && !w.document.querySelector("#win-coupon").disabled,
+    ok("S · TIME LIMIT — a bot that never answers ends in the warming sentence, and the button is live again (no endless spinner)",
+       txt(w, "#ov-fail-msg") === "Withdrawals are waking up - try again in a minute. Nothing is lost." && !!w.document.querySelector("#win-redeem") && !w.document.querySelector("#win-redeem").disabled,
        txt(w, "#ov-fail-msg"));
     H.teardown(h);
   }
@@ -256,7 +246,7 @@ async function run() {
     ok("X3 · the coupon POST sends nonce + signature and nothing else",
        /JSON\.stringify\(\{ nonce: ch\.nonce, signature: sig \}\)/.test(dash));
     ok("X4 · STAMPS BUMPED — dashboard.js, dashboard.css and mf-config.js all carry their current ?v= (WINNINGS-5 switch-on)",
-       /js\/dashboard\.js\?v=mf56/.test(html) && /css\/dashboard\.css\?v=mf8/.test(html) && /mf-config\.js\?v=mf16/.test(html));
+       /js\/dashboard\.js\?v=mf57/.test(html) && /css\/dashboard\.css\?v=mf9/.test(html) && /mf-config\.js\?v=mf16/.test(html));
     // WINNINGS-5 (2026-10-10): the desk is LIVE. The shipped config now carries the real desk and the live bot — and
     // nothing else: a typo here would point every player's withdrawal at the wrong contract or service.
     ok("X5 · the shipped config carries the LIVE desk and the live bot (WINNINGS-5 switch-on)",

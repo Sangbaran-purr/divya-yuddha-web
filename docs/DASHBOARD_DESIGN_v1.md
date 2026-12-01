@@ -445,3 +445,49 @@ Locker part, the buy panel, the feed, every other page.
 ### Ruled copy (pinned by `mp/copyproof.js`, doc → `js/dashboard.js`)
 - FOUR BALANCES
 - YOUR BALANCES
+
+## 18. WHAT YOU HAVE WON, SHOWN BEFORE ANY SIGNING (WIN-SHOW-1, owner rulings 2026-12-01, HALL-FIX-0 problem 3)
+
+**The figure.** On the Withdraw card, before the wallet signs anything, the dashboard shows what this wallet has
+won at staked tables, worked out from the chain: ONE `eth_getLogs` on the live StakeEscrow (MatchOpened, MatchJoined,
+MatchSettled) through the read proxy, bounded by the escrow's start block and the block the combined read answered at,
+made only with a wallet connected and the card live. The rule is the winnings service's own (`deriver.js`, THE CREDIT
+RULE): for each settled match this wallet won, stake − stake/10 when the loser's stake was liquid; draws, cancels,
+aborts and wins against a non-liquid stake count nothing; a rake that is not stake/10 refuses the figure. The winnings
+already withdrawn (`WinningsDesk.redeemed`, already in the combined read) are subtracted, floored at 0. The retired
+escrow is not read (the proxy does not serve it; it affects only the master's 27 DYC — accepted). A failed or refused
+read, or a figure of 0, shows the card as before; nothing is guessed. After signing, the service's figures replace it
+and rule. **One more HTTP request per connected load** (the escrow read).
+
+**ONE BUTTON (owner ruling 2026-12-01 22:38).** The card has one action, "Withdraw as USDT" (the separate "Request
+approval" is gone). A press runs the two existing steps in order: (1) the free signature that asks the winnings service for
+a FRESH approval (never one from an earlier press); (2) with what the service approved now on the card (the DYC, the USDT,
+winnings and invite rewards — the service's signed figures), ONE confirm, then the withdrawal (a DYC allowance first only
+if the winnings part needs one). Every existing rule stands: the minimum, one withdrawal per 24 hours, the USD 100 cap, the
+holds, the desk's reserve check, every refusal message. The button is shut only while a press runs, the desk is paused or
+the 24-hour wait is on. Nothing or too little approved → the plain refusal line, no transaction. A declined signature or
+transaction, an unreachable service, or Cancel at the confirm → the card returns to rest (no approval held, the button
+live) with its plain line, and the next press starts cleanly. **Wallet prompts per withdrawal: 2 — the signature and the
+withdrawal — or 3 when the DYC allowance is short** (the winnings part's DYC returns to the treasury through the desk).
+
+**The button.** Enabled, it is drawn live (the carved button's awake face); disabled, it keeps the dim face.
+
+**The result box on this card (wording round, owner 2026-12-02).** When nothing of the press reached the chain — a declined
+signature, a declined transaction, the service unreachable or refusing, nothing or too little approved, the desk paused, the
+24-hour wait, too little POL, a withdrawal the chain refused in simulation — the box's title is "Nothing was sent". The
+existing title ("⚠ Transaction failed") stays only where a transaction of the press was sent: one that failed on chain, and
+(open for a ruling) a press whose DYC allowance went out before the withdrawal itself was declined or refused. The box and
+its title are shared with every other flow; only this card's use changed. **The confirm here carries no "raw in: … wei"
+line** — no owner ruling asked for it (it was M-F1's build pattern, "confirm (human units + raw wei)", 2026-08-05); the
+other confirms keep theirs, listed for a later ruling: Send DYC, Top Up, Activate, the vesting claim, Collect Rewards, the
+staking-rewards Cash Out, the drop redeem.
+
+**The REWARDS card's red line names its desk** (the staking-rewards cash-out desk, RoiRedemption).
+
+### Ruled copy (pinned by `mp/copyproof.js`, doc → `js/dashboard.js`)
+- Won at the tables, not yet withdrawn
+- Press Withdraw as USDT to see exactly what you can withdraw today. Nothing moves until you confirm.
+- Staking-rewards cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable.
+- Nothing was sent
+- You declined the signature in your wallet. Nothing was sent.
+- You declined the transaction in your wallet. Nothing was sent.

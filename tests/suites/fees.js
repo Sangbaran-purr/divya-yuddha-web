@@ -186,10 +186,7 @@ async function run() {
     const h = await H.dashboardPage(c, c.player, { winnings: { desk: c.addrs.desk, service: "https://bot.test" }, svc: stub });
     const w = h.w;
     await w.DYWallet.connect(); await H.sleep(600);
-    H.click(w, "#win-coupon");
-    const t0 = Date.now(); while (!(w.document.querySelector("#win-redeem") && !w.document.querySelector("#win-redeem").disabled) && Date.now() - t0 < 15000) await H.sleep(100);
-    H.click(w, "#win-redeem");
-    // DASH-READS-1: the withdrawal reads fresh first, then opens its confirm — wait for the confirm to SHOW
+    H.click(w, "#win-redeem");   // WIN-SHOW-1: ONE button — a fresh read, the signature, then its confirm — wait for the confirm to SHOW
     const t1 = Date.now(); while (!w.document.getElementById("ov-confirm").classList.contains("show") && Date.now() - t1 < 10000) await H.sleep(100);
     H.click(w, "#ov-confirm-go");
     const t2 = Date.now(); while ((await c.desk.redeemed(c.player.address)) === 0n && Date.now() - t2 < 30000) await H.sleep(150);
@@ -250,8 +247,8 @@ async function run() {
     const carrying = pages.filter((p) => fs.readFileSync(path.join(SITE, p), "utf8").indexOf("wallet.js?v=") >= 0);
     ok("X1 · wallet.js is stamped s1y (ONBOARD-1 counter link, f51b332) on every page that loads it (" + carrying.length + ")",
        carrying.length === 8 && carrying.every((p) => /wallet\.js\?v=s1y/.test(fs.readFileSync(path.join(SITE, p), "utf8"))));
-    ok("X2 · dashboard.js mf56 and hall.js h38",
-       /js\/dashboard\.js\?v=mf56/.test(fs.readFileSync(path.join(SITE, "dashboard.html"), "utf8")) && /hall\.js\?v=h38/.test(fs.readFileSync(path.join(SITE, "mp/hall.html"), "utf8")));
+    ok("X2 · dashboard.js mf57 and hall.js h38",
+       /js\/dashboard\.js\?v=mf57/.test(fs.readFileSync(path.join(SITE, "dashboard.html"), "utf8")) && /hall\.js\?v=h38/.test(fs.readFileSync(path.join(SITE, "mp/hall.html"), "utf8")));
   }
 
   console.log("──\n" + (fail === 0 ? "ALL GREEN — " + pass + "/" + (pass + fail) : "FAILURES — " + fail + " of " + (pass + fail)));
