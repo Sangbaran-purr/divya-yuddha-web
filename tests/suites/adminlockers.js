@@ -22,6 +22,8 @@
 // Part 3c (owner rulings R1–R3, 30 Nov 2026): Approve Buyers' signing path removed in phase 2; the Registry opens for the
 //        master; the Registry table compacted so its ten columns fit a 1366-pixel desktop (measured in the screenshots —
 //        jsdom has no layout; AR9 checks the rules that do it)
+// Part 4 (owner rulings 1 Dec 2026): the Registry's locked line as ruled (no "Expected" address); the Approve Buyers line in the
+//        status line's colour; the Registry intro's code-styled phrase breaks between words, never mid-word; planted bug AB7
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
@@ -198,6 +200,7 @@ async function regRead(h, c, L2, LD) {
 }
 const APPROVE_LINE = "Presale passes are signed by the robot, for each buyer's own locker. Nothing is signed on this page.";
 const MASTER_LINE = "Registry unlocked — you are the master. Reads on-chain only; nothing is signed.";
+const LOCKED_LINE = "Registry locked — connect the master wallet, or the sale's allowlist signer wallet, to view purchases.";   // owner ruling 12, 1 Dec 2026
 const SIGN_METHODS = /^(eth_signTypedData(_v[34])?|personal_sign|eth_sign)$/;
 // AA2's reading: the panel offers no way to sign — no input, no button — and pressing everything it offers asks the wallet
 // to sign nothing
@@ -308,6 +311,7 @@ async function run() {
     const st9 = h.w.document.getElementById("reg-p2-style"), css9 = st9 ? st9.textContent.replace(/\s+/g, "") : "";
     ok("AR9 · ten columns at 1366 wide: the phase-2 Registry drops the table's 640 px floor, tightens the cells, lets headings wrap — and the locker address and total label still never break",
        h.w.document.getElementById("panel-registry").classList.contains("reg-p2") && /table\.reg-table\{min-width:0;font-size:0\.72rem\}/.test(css9) && /th\{white-space:normal;padding:0\.3rem0\.25rem/.test(css9)
+       && /#panel-registry\.reg-p2p\.hint\.mono,#panel-registry\.reg-p2#registry-status\{word-break:normal\}/.test(css9)   // part 4: the intro's code-styled phrase and the status line never break mid-word
        && /td\{padding:0\.35rem0\.25rem\}/.test(css9) && hdr.length === 10 && lockCells.every((x) => x.style.whiteSpace === "nowrap") && totLabel.style.whiteSpace === "nowrap", css9);
     H.teardown(h);
   }
@@ -351,8 +355,9 @@ async function run() {
     const p = h.w.document.getElementById("panel-approve");
     const kids = Array.from(p.children).map((n) => n.tagName + ":" + n.textContent.replace(/\s+/g, " ").trim());
     const head0 = /<h2>([^<]*)<\/h2>/.exec(HEAD("admin.html").slice(HEAD("admin.html").indexOf('id="panel-approve"')))[1];
-    ok("AA1 · the panel keeps its heading and says one line: \"" + APPROVE_LINE + "\"",
-       kids.length === 2 && kids[0] === "H2:" + head0.replace(/&amp;/g, "&") && kids[1] === "P:" + APPROVE_LINE, kids.join(" | "));
+    const line1 = p.querySelector("p.ap2-robot");
+    ok("AA1 · the panel keeps its heading and says one line: \"" + APPROVE_LINE + "\" — in the status line's colour (var(--flame-core))",
+       kids.length === 2 && kids[0] === "H2:" + head0.replace(/&amp;/g, "&") && kids[1] === "P:" + APPROVE_LINE && !!line1 && line1.getAttribute("style") === "color:var(--flame-core)", kids.join(" | ") + " | " + (line1 && line1.getAttribute("style")));
     const A = await approveRead(h);
     ok("AA2 · no sign request can be made from the panel: no input and no button in it, and nothing asked of the wallet", A.ok, A.why);
     ok("AA3 · the phase-2 signing path and its words are gone from the code (no runApproveP2, approveLocker, \"Its locker (the pass is for this)\", \"signed for the locker\", \"signed for their lockers\")",
@@ -378,7 +383,7 @@ async function run() {
   };
   {
     const g = await agOther();
-    ok("AG2 · any other wallet (neither the signer nor the master) stays locked: the Registry's buttons off, \"Registry locked\"", !g.load && !g.csv && /^Registry locked/.test(g.status), JSON.stringify(g));
+    ok("AG2 · any other wallet (neither the signer nor the master) stays locked: the Registry's buttons off, and the ruled line \"" + LOCKED_LINE + "\" (no \"Expected\" address)", !g.load && !g.csv && g.status === LOCKED_LINE, JSON.stringify(g));
   }
   {
     // phase 1 on, phase 2 off, the master is not the signer: the committed gate (locked), byte for byte
@@ -449,6 +454,11 @@ async function run() {
     progress("AB6 — the Registry gate given a planted bug");
     const g = await agOther(mutate("isMaster = !!master && eq(master, me);", "isMaster = true;"));
     ok("AB6 · the Registry unlocking for everyone is caught: AG2 turns red (another wallet's Load button on)", g.load && !/^Registry locked/.test(g.status), JSON.stringify(g));
+  }
+  {
+    progress("AB7 — the Registry's locked line given a planted bug");
+    const g = await agOther(mutate("rst.innerHTML = P2_COPY.registryLocked;", "rst.innerHTML = \"<span class='bad'>Registry locked</span> — connect the sale's allowlist signer wallet to view purchases. Expected: <span class='mono'>\" + shortAddr(signer) + \"</span>.\";"));
+    ok("AB7 · the old locked line (signer only, with an \"Expected\" address) back in phase 2 is caught: AG2 turns red", g.status !== LOCKED_LINE && /Expected/.test(g.status), g.status);
   }
   console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail));
   process.exit(fail === 0 ? 0 : 1);

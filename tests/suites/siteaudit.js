@@ -148,7 +148,7 @@ async function run() {
     const both = await mk(NOW, Object.assign({}, P1, { buy: true, claim: CLAIM, buyFrom: DATE }));
     const d = both.w.document, text = d.body.textContent.replace(/\s+/g, " ");
     const vrow = Array.from(d.querySelectorAll(".terms .trow")).find((r) => r.querySelector(".k").textContent.trim() === "Vesting");
-    const RULED = "Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before " + DATE + " keep their original terms: 15% at purchase and 85% vesting across the two years after listing.";
+    const RULED = "Every purchase made on this site is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before " + DATE + " keep their original terms: 15% at purchase and 85% vesting across the two years after listing.";
     ok("MK8 · both on: the Vesting term reads the ruled sentence with the go-live date, then the phase-1 sentence — and nothing else",
        vrow && vrow.querySelector(".v").textContent === RULED + " " + LINE, vrow ? vrow.querySelector(".v").textContent : "no row");
     // every sentence that would be FALSE for a new purchase, and every line that says vested coin earns once activated

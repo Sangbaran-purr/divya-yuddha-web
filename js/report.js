@@ -74,7 +74,7 @@ window.DYReport = (function () {
   function phase2On() { var L = FILE.lockers; return lockersOn() && L.buy === true && !!L.claim && typeof L.buyFrom === "string" && L.buyFrom.trim() !== ""; }
   var LOCKER_CREATED_TOPIC = null;   // keccak("LockerCreated(address,address)"), set once ethers is loaded
   var PHASE2_REPORT_COPY = {   // docs/DASHBOARD_DESIGN_v1.md §16; pinned by mp/copyproof.js ([date] = mf-config.js lockers.buyFrom)
-    vault: "Since [date], every purchase is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.",
+    vault: "Since [date], every purchase made on this site is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.",
   };
   // the factory's LockerCreated: locker (lowercase) -> its person (lowercase). null when the logs could not be read.
   function lockerOwners(provider) {

@@ -11,6 +11,10 @@
 //       USD 25,000 limit, the 530,000 gas budget, no staking offer, the Torana through the new claim, the floor bypass, the
 //       feed, the card (two parts; "Locked coin" for every wallet); the report (people, held incl. purchases, the vault line)
 //   B · planted bugs: the pass check, the fallback, the combined limit, the exact approval — each caught
+//   K · PART 4 (owner ruling 9, 1 Dec 2026) — THE KEPT PASS: a pass the sale refuses (NotAllowlisted at the buy's simulation)
+//       is dropped and asked for again ONCE; the locker panel and the old 15% panel (Rollback B's road); a second refusal shows
+//       the existing message with no loop; a pass the sale accepts, or a refusal for any other reason, never asks again;
+//       planted bugs B5 (never dropped) and B6 (asked again on any refusal)
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
@@ -27,7 +31,7 @@ const HEAD = (f) => execSync("git show HEAD:" + f, { cwd: SITE, encoding: "utf8"
 const DATE = "1 December 2026";
 const HEADLINE = "100% locked. Released in 24 months from exchange listing.";
 const DETAIL = "Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.";
-const VAULT_LINE = "Since " + DATE + ", every purchase is held in full in the buyer's own locker. Purchases made before " + DATE + " keep their original terms: 15% at purchase and 85% vesting across the two years after listing.";
+const VAULT_LINE = "Since " + DATE + ", every purchase made on this site is held in full in the buyer's own locker. Purchases made before " + DATE + " keep their original terms: 15% at purchase and 85% vesting across the two years after listing.";
 const OLD_SPLIT = /15% Liquid|85% Vesting|15% lands in your wallet|85% into vesting|to your wallet now|Activate staking|activate staking/;
 const dycOut = (usd6) => (usd6 * 10n ** 12n * DEC) / (8n * 10n ** 15n);   // the presale price: $0.008
 const baseGetUrl = ethers.FetchRequest.createGetUrlFunc();
@@ -182,13 +186,18 @@ async function buyChain() {
 }
 const P1 = (c) => ({ on: true, factory: c.fAddr, deployBlock: 1 });
 const BOTH = (c) => Object.assign(P1(c), { buy: true, claim: c.cAddr, buyFrom: DATE });
-// the pass door, as the approval bot answers with LOCKERS=on (mode: ok | wrongLocker | refuse | down)
+// the pass door, as the approval bot answers with LOCKERS=on (mode: ok | wrongLocker | refuse | down), and two PART 4 modes:
+// "wallet" — the bot with LOCKERS=off ({wallet, sig} for the raw wallet: the old panel, Rollback B) · "stale" — a locker pass
+// signed by a key the sale does not name (what a pass kept from before a signer change looks like)
+const OTHER_KEY = "0x" + "7".repeat(64);
 function passDoor(c, mode, seen) {
   return { "/presale/voucher": async (init) => {
     seen.calls++;
     if (mode === "down") return { __throw: true };
     if (mode === "refuse") return { __status: 403, body: { refused: "NOT_ELIGIBLE" } };
     const wallet = JSON.parse(init.body).wallet;
+    if (mode === "wallet") return { wallet, sig: await c.signFor(wallet) };
+    if (mode === "stale") { const locker = await c.factory.lockerOf(wallet); return { wallet, locker, sig: await makeSigner(OTHER_KEY, c.chainId, c.addrs.sale).sign(locker) }; }
     const locker = mode === "wrongLocker" ? await c.factory.lockerOf(ethers.Wallet.createRandom().address) : await c.factory.lockerOf(wallet);
     return { wallet, locker, sig: await c.signFor(locker) };
   } };
@@ -403,9 +412,89 @@ async function run() {
     H.teardown(on.h); H.teardown(p1.h);
   }
 
+  // ═══ K · THE KEPT PASS (part 4, owner ruling 9) ═══
+  console.log("\n── K · a kept pass the sale refuses ──");
+  const freshBuyer = async (hex) => { const w = new ethers.Wallet("0x" + hex.repeat(64 / hex.length), c.provider); await (await c.owner.sendTransaction({ to: w.address, value: 10n ** 18n })).wait();
+    await c.provider.send("anvil_impersonateAccount", [w.address]); await (await c.usdt.mint(w.address, 1000n * DEC6)).wait(); return w; };
+  const staleSig = (a) => makeSigner("0x" + "8".repeat(64), c.chainId, c.addrs.sale).sign(a);   // the KEPT pass's key (≠ the door's stale key, so a second simulation really runs)
+  const failText = (w) => w.document.getElementById("ov-fail").classList.contains("show") ? T(w, "#ov-fail-msg") : "";
+  const settle = (w, ms) => H.until(() => !!w.document.getElementById("buy-done") || w.document.getElementById("ov-fail").classList.contains("show"), ms || 40000, "the buy settles");
+  const PASS_REFUSED_P2 = "Your presale pass doesn't match your locker. Refresh the page to get a new pass, then try again.";
+  const PASS_REFUSED_OLD = "This wallet can't buy in the presale. If you think this is a mistake, contact us.";
+  const kRun = async (hex, opts) => {   // a buyer with a STALE kept pass (signed by a key the sale does not name), then Buy DYC USD 100
+    const B = await freshBuyer(hex), L = ethers.getAddress(await c.factory.lockerOf(B.address));
+    const ls = opts.old ? { ["dy::presaleVoucher:" + B.address.toLowerCase()]: JSON.stringify({ wallet: B.address, sig: await staleSig(B.address) }) }
+      : { ["dymf::lockerPass::" + L.toLowerCase()]: JSON.stringify({ wallet: B.address, locker: L, sig: await staleSig(L) }) };
+    const p = await buyPage(c, B, { mode: opts.mode, lockers: opts.old ? P1(c) : undefined, page: Object.assign({ ls: Object.assign({ "dymf::config": JSON.stringify({ deployBlock: 1 }) }, ls) }, opts.dashSrc ? { dashSrc: opts.dashSrc } : {}) });
+    await calcReady(p.w);
+    const before = p.seen.calls;
+    typeAmt(p.w, "100"); H.click(p.w, "#buy-go");
+    await settle(p.w).catch(() => {});
+    if (!p.w.document.getElementById("buy-done")) await H.sleep(4000);   // the refusal path explains itself after a 2.5 s re-read
+    const r = { B, L, p, asked: p.seen.calls - before, done: !!p.w.document.getElementById("buy-done"), fail: failText(p.w), sends: sends(p.eth),
+      kept: p.w.localStorage.getItem(opts.old ? "dy::presaleVoucher:" + B.address.toLowerCase() : "dymf::lockerPass::" + L.toLowerCase()) };
+    H.teardown(p.h);
+    return r;
+  };
+  {
+    const r = await kRun("e1", { mode: "ok" });
+    const kept = JSON.parse(r.kept || "null"), st = await c.factory.statusOf(r.B.address);
+    ok("K1 · the locker panel: a kept pass the sale refuses is dropped, the bot is asked ONCE, the fresh pass buys — 12,500 DYC into the locker, and the fresh pass is kept",
+       r.done && r.asked === 1 && st[1] === dycOut(100n * DEC6) && kept && kept.sig !== (await staleSig(r.L)) && kept.locker === r.L, JSON.stringify({ done: r.done, asked: r.asked, fail: r.fail }));
+  }
+  {
+    const r = await kRun("e2", { mode: "stale" });
+    ok("K2 · the fresh pass refused too: the existing message, the bot asked exactly once (no loop), no buy sent, nothing in the locker",
+       !r.done && r.fail === PASS_REFUSED_P2 && r.asked === 1 && (await c.factory.statusOf(r.B.address))[1] === 0n, JSON.stringify({ fail: r.fail, asked: r.asked, sends: r.sends }));
+  }
+  {
+    const r = await kRun("e3", { mode: "wallet", old: true });
+    ok("K3 · Rollback B's road — the OLD 15% panel (phase 2 off): a kept wallet pass the sale refuses is dropped, asked for once, and the fresh pass buys (15/85 to the wallet)",
+       r.done && r.asked === 1 && (await c.vault.grantedTo(r.B.address)) > 0n && JSON.parse(r.kept || "{}").sig === (await c.signFor(r.B.address)), JSON.stringify({ done: r.done, asked: r.asked, fail: r.fail }));
+  }
+  {
+    const r = await kRun("e4", { mode: "refuse", old: true });
+    ok("K4 · the old panel, no fresh pass to be had (the bot refuses): the existing message, asked once, nothing bought",
+       !r.done && r.fail === PASS_REFUSED_OLD && r.asked === 1 && (await c.vault.grantedTo(r.B.address)) === 0n, JSON.stringify({ fail: r.fail, asked: r.asked }));
+  }
+  {
+    // a pass the sale ACCEPTS: nothing is asked again at the buy (the page behaves exactly as before)
+    const B = await freshBuyer("e5");
+    const p = await buyPage(c, B);
+    await calcReady(p.w); const before = p.seen.calls; typeAmt(p.w, "100"); H.click(p.w, "#buy-go"); await settle(p.w);
+    ok("K5 · a pass the sale accepts: the buy goes through and the bot is NOT asked again", !!p.w.document.getElementById("buy-done") && p.seen.calls === before, "asked " + (p.seen.calls - before));
+    H.teardown(p.h);
+  }
+  const k6 = async (dashSrc) => {
+    // a refusal for ANOTHER reason: the room is used up between the render and the buy (a direct buy lands meanwhile) — the
+    // factory refuses AboveCombinedMax; the kept pass is fine and must not be dropped or asked for again
+    const B = await freshBuyer(dashSrc ? "e7" : "e6");
+    await (await c.usdt.mint(B.address, 25000n * DEC6)).wait();
+    const p = await buyPage(c, B, dashSrc ? { page: { dashSrc } } : {});
+    await calcReady(p.w); typeAmt(p.w, "100");
+    const nm = new ethers.NonceManager(B);   // the direct buy that uses up the room, landing after the page was drawn
+    await (await c.usdt.connect(nm).approve(c.addrs.sale, 24950n * DEC6)).wait();
+    await (await c.sale.connect(nm).buyWithStable(c.addrs.usdt, 24950n * DEC6, await c.signFor(B.address), "")).wait();
+    const before = p.seen.calls; H.click(p.w, "#buy-go"); await settle(p.w).catch(() => {}); await H.sleep(4000);
+    const r = { asked: p.seen.calls - before, done: !!p.w.document.getElementById("buy-done"), fail: failText(p.w) };
+    H.teardown(p.h); return r;
+  };
+  {
+    const r = await k6();
+    ok("K6 · a refusal for another reason (AboveCombinedMax): the kept pass is not dropped and the bot is NOT asked again; the factory's own words show", !r.done && r.asked === 0 && r.fail.length > 0, JSON.stringify(r));
+  }
+
   // ═══ B · PLANTED BUGS ═══
   console.log("\n── B · planted bugs ──");
   const mutate = (from, to) => { if (NEW.indexOf(from) < 0) throw new Error("mutation anchor missing: " + from.slice(0, 70)); return NEW.replace(from, to); };
+  {
+    const r = await kRun("e8", { mode: "ok", dashSrc: mutate("        if (!ns || ns === sig) throw e;\n", "        if (true) throw e;\n") });
+    ok("B5 · the kept pass never replaced (the fresh pass ignored): K1 turns red — no purchase", !r.done && (await c.factory.statusOf(r.B.address))[1] === 0n, JSON.stringify({ done: r.done, asked: r.asked }));
+  }
+  {
+    const r = await k6(mutate("if (!isPresale || !passRefused(e)) throw e;", "if (!isPresale) throw e;"));
+    ok("B6 · asked again on ANY refusal: K6 turns red — the bot is asked although the pass was fine", r.asked === 1, JSON.stringify(r));
+  }
   {
     const src = mutate("if (!eqA(j.locker, locker)) return { state: \"mismatch\" };", "");
     const p = await buyPage(c, c.R, { mode: "wrongLocker", page: { dashSrc: src } });

@@ -106,7 +106,7 @@ window.DYMintStatus = (function () {
   var PHASE2_MINT_COPY = {
     // owner ruling 2026-11-30: Station III's sentence with phase 2 on, in place of the removed "vested to your address" one
     stationIII: "Connect, confirm, and the coin is yours — held for you in your own locker on Polygon.",
-    vesting: "Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.",
+    vesting: "Every purchase made on this site is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.",
   };
   var MINT_RETIRED = {   // the exact pieces phase 2 removes (pinned so a rewording of the page cannot slip one past)
     earnsCard: "It Earns, Once Woken",

@@ -2343,6 +2343,35 @@ window.DYDash = (function () {
       return r;
     });
   }
+  // VEST-100-1 PHASE 2 PART 4 (owner ruling 9, 1 Dec 2026) — A REFUSED PASS IS DROPPED AND ASKED FOR AGAIN, ONCE.
+  // Both buy panels keep a pass in this browser. After the sale's pass signer changes, a kept pass is one the sale refuses
+  // for ever, and "refresh the page" would only find it again. So: when the presale buy's SIMULATION is refused with the
+  // sale's NotAllowlisted, the kept pass is dropped, the approval bot is asked for a fresh one (once), and the simulation
+  // runs once more with it. A second refusal, no fresh pass, or the same pass again → the original refusal goes on to the
+  // existing message. No loop. Nothing else changes: this runs ONLY on that refusal, and adds no read. (A pass made under a
+  // signer the sale no longer names is always refused by that same simulation — that refusal IS the signer check.)
+  function passRefused(e) {
+    var d = e && (e.data || (e.info && e.info.error && e.info.error.data) || (e.error && e.error.data));
+    return typeof d === "string" && d.slice(0, 10).toLowerCase() === ethersRef.id("NotAllowlisted()").slice(0, 10);
+  }
+  function simWithFreshPass(isPresale, sig, sim, fresh) {
+    return sim(sig).then(function () { return sig; }, function (e) {
+      if (!isPresale || !passRefused(e)) throw e;
+      return fresh().then(function (ns) {
+        if (!ns || ns === sig) throw e;
+        return sim(ns).then(function () { return ns; });
+      }, function () { throw e; });
+    });
+  }
+  function freshWalletPass(me) {   // the 15% panel's pass (and Rollback B's road)
+    try { localStorage.removeItem(V_LS + me.toLowerCase()); } catch (e) {}
+    buyState.voucher = null;
+    return askVoucher(me).then(function (r) { if (r.state !== "ok") return null; buyState.voucher = r.v; return r.v.sig; });
+  }
+  function freshLockerPass(me, locker) {   // the locker panel's pass
+    try { localStorage.removeItem(lockerPassKey(locker)); } catch (e) {}
+    return loadLockerPass(me, locker).then(function (r) { if (r.state !== "ok") return null; buyState.voucher = r.v; return r.v.sig; });
+  }
   function buyCoin() {
     var c = cfg(), k = buyState.coin || "usdt";
     var coin = BUY_COINS.filter(function (x) { return x.key === k && c[x.key]; })[0] || BUY_COINS.filter(function (x) { return c[x.key]; })[0];
@@ -2596,7 +2625,8 @@ window.DYDash = (function () {
             chain = chain.then(function () {
               step++; pending(true, "Step " + step + " of " + nSteps + " — Buy DYC");
               $("ov-pending-msg").textContent = "Your wallet will ask to buy. You pay " + fmt(amt, 6) + " " + coin.label + " and receive DYC — 15% to your wallet now, 85% into vesting.";
-              return sale.buyWithStable.staticCall(coin.addr, amt, sig, "").then(function () {
+              return simWithFreshPass(isPresale, sig, function (s) { return sale.buyWithStable.staticCall(coin.addr, amt, s, ""); }, function () { return freshWalletPass(me); }).then(function (okSig) {
+                sig = okSig;
                 return sale.buyWithStable(coin.addr, amt, sig, "", gasOv(fo, GAS.buy)).then(function (tx) {
                   persistPending(tx.hash, "Purchase", W.state.address); // S-BUY-RESUME: durable BEFORE .wait()
                   return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS).then(function (rc) {
@@ -2658,7 +2688,8 @@ window.DYDash = (function () {
             chain = chain.then(function () {
               step++; pending(true, "Step " + step + " of " + nSteps + " — Buy DYC");
               $("ov-pending-msg").textContent = "Your wallet will ask to buy. You pay " + fmt(amt, 6) + " " + coin.label + ". " + LOCKER_BUY_COPY.detail;
-              return fac.buyWithStable.staticCall(coin.addr, amt, sig).then(function () {
+              return simWithFreshPass(buyState.round === 1, sig, function (s) { return fac.buyWithStable.staticCall(coin.addr, amt, s); }, function () { return freshLockerPass(me, lk.locker); }).then(function (okSig) {
+                sig = okSig;
                 return fac.buyWithStable(coin.addr, amt, sig, gasOv(fo, GAS_LOCKER_BUY)).then(function (tx) {
                   persistPending(tx.hash, "Purchase", me);
                   return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS).then(function (rc) {

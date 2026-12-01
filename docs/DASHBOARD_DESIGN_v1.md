@@ -385,10 +385,10 @@ The buy panel (doc → `js/dashboard.js` LOCKER_BUY_COPY), replacing the 15% / 8
 - Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.
 
 The Mint page (doc → `js/mintstatus.js` PHASE2_MINT_COPY), replacing the Vesting term's 15% liquid / 85% vests sentence:
-- Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
+- Every purchase made on this site is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
 
 The proceeds report (doc → `js/report.js` PHASE2_REPORT_COPY), replacing the "85% of every purchase vests" sentence:
-- Since [date], every purchase is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
+- Since [date], every purchase made on this site is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
 
 Removed with phase 2 on (owner's ruling — removed, not reworded, not limited by date): every public line that says vested
 coin earns staking rewards once activated — on `mint.html` the "It Earns, Once Woken" card (its heading, its sentence and

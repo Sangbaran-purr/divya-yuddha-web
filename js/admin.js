@@ -1358,6 +1358,7 @@ window.DYAdmin = (function () {
     accessLocker: "this is a locker, not a wallet — a Torana goes to the person's own wallet",
     approveRobot: "Presale passes are signed by the robot, for each buyer's own locker. Nothing is signed on this page.",   // owner ruling R1, 30 Nov 2026
     registryGate: "Gated on <span class=\"mono\">this wallet == the sale's allowlistSigner</span> or <span class=\"mono\">this wallet == the locker factory's master</span>.",   // owner ruling R2 ("signer or master")
+    registryLocked: "<span class='bad'>Registry locked</span> — connect the master wallet, or the sale's allowlist signer wallet, to view purchases.",   // owner ruling 12, 1 Dec 2026
     registryMaster: "Registry unlocked — you are the master. Reads on-chain only; nothing is signed.",   // owner ruling R2, 30 Nov 2026
     registryLocker: "a locker — its purchases are shown on its person's row",
     toranaIntro: "The new claim (<span class=\"mono\">ToranaLockerClaim</span>) mints one Torana to every person whose ICO spend " +
@@ -2394,7 +2395,7 @@ window.DYAdmin = (function () {
         }
         loadExistingAllowlist();
       } else if (rst) {
-        rst.innerHTML = "<span class='bad'>Registry locked</span> — connect the sale's allowlist signer wallet to view purchases. Expected: <span class='mono'>" + shortAddr(signer) + "</span>.";
+        rst.innerHTML = P2_COPY.registryLocked;   // owner ruling 12, 1 Dec 2026 — no "Expected" address
         rst.style.color = "var(--gold-aged)";
       }
     }).catch(function () {
@@ -3861,7 +3862,9 @@ window.DYAdmin = (function () {
     var ap = $("panel-approve");
     if (ap) {
       Array.prototype.slice.call(ap.children).forEach(function (n) { if (n.tagName !== "H2") ap.removeChild(n); });
-      ap.appendChild(el("p", "hint ap2-robot", P2_COPY.approveRobot));
+      var line = el("p", "hint ap2-robot", P2_COPY.approveRobot);
+      line.setAttribute("style", "color:var(--flame-core)");   // owner ruling (part 4 B1): the status line's colour
+      ap.appendChild(line);
       ap.style.opacity = "1";
     }
     var rh = document.querySelector("#panel-registry p.hint");
@@ -3874,7 +3877,8 @@ window.DYAdmin = (function () {
     css.id = "reg-p2-style";
     css.textContent = "#panel-registry.reg-p2 table.reg-table{min-width:0;font-size:0.72rem}" +
       "#panel-registry.reg-p2 table.reg-table th{white-space:normal;padding:0.3rem 0.25rem;font-size:0.6rem;letter-spacing:0.02em;vertical-align:bottom}" +
-      "#panel-registry.reg-p2 table.reg-table td{padding:0.35rem 0.25rem}";
+      "#panel-registry.reg-p2 table.reg-table td{padding:0.35rem 0.25rem}" +
+      "#panel-registry.reg-p2 p.hint .mono,#panel-registry.reg-p2 #registry-status{word-break:normal}";   // part 4 B1: the intro's code-styled phrase and the status line break between words, never mid-word
     document.head.appendChild(css);
   }
 

@@ -887,8 +887,8 @@ async function run() {
        !/plausible|track\(/.test((store.split("AFFILIATE-1 rung 3 · TORANA INVITES (the store's half)")[1] || "").split("function bLs(")[0]));
     ok("X4 · STAMPS: store.js s30, store.css s10 (CARD-STORE-1 C3 + review fix + C5 + C5-A), invite.js i2, mf-config mf15 on store.html",
        /js\/store\.js\?v=s30/.test(sh) && /css\/store\.css\?v=s10/.test(sh) && /js\/invite\.js\?v=i2/.test(sh) && /mf-config\.js\?v=mf15/.test(sh));
-    ok("X5 · STAMPS: dashboard.js mf54, dashboard.css mf7, invite.js i2, mf-config mf15 on dashboard.html",
-       /js\/dashboard\.js\?v=mf54/.test(dh) && /css\/dashboard\.css\?v=mf7/.test(dh) && /js\/invite\.js\?v=i2/.test(dh) && /mf-config\.js\?v=mf15/.test(dh));
+    ok("X5 · STAMPS: dashboard.js mf55, dashboard.css mf7, invite.js i2, mf-config mf15 on dashboard.html",
+       /js\/dashboard\.js\?v=mf55/.test(dh) && /css\/dashboard\.css\?v=mf7/.test(dh) && /js\/invite\.js\?v=i2/.test(dh) && /mf-config\.js\?v=mf15/.test(dh));
     ok("X6 · STAMPS: every other page carrying a moved file moved with it (treasury store.js s30, report mf-config mf15)",
        /js\/store\.js\?v=s30/.test(th) && /mf-config\.js\?v=mf15/.test(rh));
     ok("X7 · the Referrals link is untouched", /data-referrals>/.test(dh) && /Referrals<\/a>/.test(dh));

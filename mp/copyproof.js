@@ -705,8 +705,8 @@ ok("LKM2 · the Mint's locker sentence is not in mint.html itself (it is added o
 const LK_P2 = [
   ["LKP1 buy headline", "100% locked. Released in 24 months from exchange listing.", "js/dashboard.js", "var LOCKER_BUY_COPY = {"],
   ["LKP2 buy detail", "Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.", "js/dashboard.js", "var LOCKER_BUY_COPY = {"],
-  ["LKP3 mint vesting", "Every purchase is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.", "js/mintstatus.js", "var PHASE2_MINT_COPY = {"],
-  ["LKP4 report vault", "Since [date], every purchase is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.", "js/report.js", "var PHASE2_REPORT_COPY = {"],
+  ["LKP3 mint vesting", "Every purchase made on this site is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.", "js/mintstatus.js", "var PHASE2_MINT_COPY = {"],
+  ["LKP4 report vault", "Since [date], every purchase made on this site is held in full in the buyer's own locker. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.", "js/report.js", "var PHASE2_REPORT_COPY = {"],
 ];
 for (const [tag, line, file, open] of LK_P2) {
   const src = fs.readFileSync(path.resolve(__dirname, "..", file), "utf8");

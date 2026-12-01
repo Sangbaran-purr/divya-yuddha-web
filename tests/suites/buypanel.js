@@ -327,7 +327,10 @@ async function run() {
     await connected(p.w);
     await buy(p.w, "100");
     await H.sleep(4000);
-    ok("M1 · breakage 'buy without the voucher' is caught (BP3 goes red: nothing is bought; the sale refuses)", (await c.vault.grantedTo(c.player.address)) === 0n);
+    // VEST-100-1 phase 2 part 4 (owner ruling 9): a pass the sale refuses is now dropped and asked for again ONCE, so a page that
+    // forgets to send its pass no longer simply fails — the sale refuses the first simulation and the bot is asked a second time.
+    // The breakage is caught by exactly that: the door asked twice (a working page asks once, BP3).
+    ok("M1 · breakage 'buy without the voucher' is caught (the sale refuses the first simulation; the page has to ask the bot a SECOND time — BP3's one ask goes red)", p.seen.calls === 2, "door asked " + p.seen.calls + " time(s)");
     done(p.w);
   }
   {
