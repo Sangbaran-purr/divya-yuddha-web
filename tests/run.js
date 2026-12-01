@@ -111,6 +111,7 @@ const SUITES = [
   // master, a stranger and no wallet; the gate on factory.master(); every refusal and the contract warning; the confirm
   // screen; simulate → sign → simulate → sign with the exact approval; the allowance back to 0; the batch limit; read-back.
   { name: "vesteddrop",    file: path.join(__dirname, "suites", "vesteddrop.js"), chain: true, expect: 72, capMs: 900000 },
+  { name: "adminlockers",  file: path.join(__dirname, "suites", "adminlockers.js"), chain: true, expect: 36, capMs: 300000 },   // VEST-100-1 phase 2 part 3: the admin pages (AS three states · AR Registry · AT Torana · AA Approve · AG Registry gate · AD Access Drop · AB planted bugs); ~60 s · part 3c (owner rulings R1–R3, 30 Nov 2026): 31 → 36
   { name: "lockerbuy",     file: path.join(__dirname, "suites", "lockerbuy.js"), chain: true, expect: 40, capMs: 1200000 },   // VEST-100-1 phase 2 part 2: the three states, the buy into the locker, the report, 4 planted bugs
 ];
 

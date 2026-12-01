@@ -863,6 +863,23 @@ window.DYAdmin = (function () {
           (set.invalid.length ? " (" + set.invalid.length + " invalid line(s).)" : "")));
         return;
       }
+      if (P2_ON && kind === "access") {
+        // VEST-100-1 PHASE 2: a deployed locker cannot hold a Torana — refused with a plain reason, before anything is signed
+        return Promise.all(set.valid.map(function (a) { return p2Factory().isLocker(a).catch(function () { return false; }); })).then(function (isL) {
+          var lockers = set.valid.filter(function (a, i) { return isL[i]; });
+          if (!lockers.length) return showDrop(kind, opts, set, confirm);
+          set.valid = set.valid.filter(function (a, i) { return !isL[i]; });
+          var ref = el("div", "q acc-locker-refused", "<span class='bad'>Refused</span> — " + lockers.map(function (a) { return "<span class='mono'>" + a + "</span>"; }).join(", ") + ": " + P2_COPY.accessLocker + ".");
+          confirm.appendChild(ref);
+          if (!set.valid.length) return;
+          return showDrop(kind, opts, set, confirm);
+        });
+      }
+      return showDrop(kind, opts, set, confirm);
+    });
+  }
+  function showDrop(kind, opts, set, confirm) {
+    {
       var dest = kind === "wave" ? "wave card " + opts.cardLabel : "an Access NFT";
       var q = el("div", "q", "Drop " + dest + " to <b>" + set.valid.length + "</b> address" +
         (set.valid.length === 1 ? "" : "es") +
@@ -902,7 +919,7 @@ window.DYAdmin = (function () {
           loadHistory();
         });
       };
-    });
+    }
   }
 
   function runDrop(kind, cardId, addrs, resultsEl) {
@@ -1321,6 +1338,65 @@ window.DYAdmin = (function () {
   // most VD_MAX lines a batch, and signs approve(factory, exact total) then drop / dropBatch, each simulated first.
   var VD_FACTORY = (FILE.contracts && FILE.contracts.lockerFactory) || null;
   var VD_ON = !!VD_FACTORY;
+  // ── VEST-100-1 PHASE 2, PART 3 — THE ADMIN PAGES FOR PORTAL PURCHASES INTO LOCKERS. Their own switch, file only
+  //    (admin-config.js `lockersBuy`, false by default): on ONLY with the LockerFactory AND the ToranaLockerClaim named.
+  //    Off (or phase 1 alone), the Purchase Registry, the Torana panel, Approve Buyers and the Access Drop are exactly as
+  //    before. On: the Registry shows each wallet's locker; the Torana panel maps lockers to their people and reads the new
+  //    claim; Approve Buyers signs for the wallet's locker; the Access Drop refuses a locker. ──
+  var P2_CLAIM = (FILE.contracts && FILE.contracts.toranaLockerClaim) || null;
+  var P2_ON = !!(VD_FACTORY && P2_CLAIM && FILE.lockersBuy === true);
+  var P2_FACTORY_ABI = ["function lockerOf(address) view returns (address)", "function isLocker(address) view returns (bool)",
+    "function statusOf(address) view returns (address locker, uint256 total, uint256 released, uint256 collectable, uint256 nextStepAt)",
+    "event LockerCreated(address indexed buyer, address indexed locker)"];
+  var TCLAIM2_ABI = ["function spentUsdE18(address) view returns (uint256)", "function claimed(address) view returns (bool)", "function claimFor(address) returns (uint256)",
+    "error NotEligible(address buyer, uint256 spentUsdE18)", "error AlreadyClaimed(address buyer)", "error HoldsTorana(address buyer)", "error ClaimedFromOldClaim(address buyer)",
+    "error NotAuthorizedMinter(address caller)", "error AlreadyHolds(address holder)", "error ERC721InvalidReceiver(address receiver)"];
+  // ToranaLockerClaim.claimFor measured 135,105 gas on a Polygon fork (web3 test/fork/LockerFork.t.sol, block 98,209,000),
+  // sized like the Vested Drop panel's sends: × 1.5 + the 300,000 envelope for the master's routed (DelegationManager) send
+  var TORANA_LOCKER_CLAIM_GAS = Math.ceil(135105 * 1.5) + 300000;   // 502,658
+  var P2_COPY = {   // the admin's own words with phase 2 on (owner-facing; listed in docs/DASHBOARD_DESIGN_v1.md §16 for review)
+    accessLocker: "this is a locker, not a wallet — a Torana goes to the person's own wallet",
+    approveRobot: "Presale passes are signed by the robot, for each buyer's own locker. Nothing is signed on this page.",   // owner ruling R1, 30 Nov 2026
+    registryGate: "Gated on <span class=\"mono\">this wallet == the sale's allowlistSigner</span> or <span class=\"mono\">this wallet == the locker factory's master</span>.",   // owner ruling R2 ("signer or master")
+    registryMaster: "Registry unlocked — you are the master. Reads on-chain only; nothing is signed.",   // owner ruling R2, 30 Nov 2026
+    registryLocker: "a locker — its purchases are shown on its person's row",
+    toranaIntro: "The new claim (<span class=\"mono\">ToranaLockerClaim</span>) mints one Torana to every person whose ICO spend " +
+      "(presale + public sale) is USD 100 or more — the person's wallet and the person's locker are counted together. One per " +
+      "person for life: a person who already holds a Torana, or who claimed at the old claim, is refused. The Torana always " +
+      "goes to the person's own wallet, never to a locker. The approval bot sends the claims on its own. This list is " +
+      "read-only chain truth: every ICO buyer from the sale's <span class=\"mono\">Purchased</span> logs, a locker shown as its " +
+      "person, each person's standing read from the new claim. <b>Claim for these</b> sends <span class=\"mono\">claimFor(person)</span> " +
+      "to the new claim from the connected wallet — any wallet may; you pay only the network fee. The only off switch is the " +
+      "master's <span class=\"mono\">AccessNFT.setMinter(new claim, false)</span>. Zero-PII: wallets + USD only.",
+  };
+  function p2Factory(provider) { return new ethersRef.Contract(VD_FACTORY, P2_FACTORY_ABI, provider || readProvider()); }
+  // the factory's LockerCreated: locker (lowercase) -> its person (lowercase), grow-only and cached in this browser
+  function lockerOwners(onProgress) {
+    var key = ckptKey("lockercreated", VD_FACTORY);
+    var ck = ckptGet(key) || {};
+    var owners = Object.assign({}, ck.totals || {});
+    var from = Number(FILE.lockerDeployBlock) > 0 ? Number(FILE.lockerDeployBlock) : (cfg().deployBlock || 0);
+    return readProvider().getBlockNumber().then(function (latest) {
+      return historyProvider(VD_FACTORY).then(function (h) {
+        var f = new ethersRef.Contract(VD_FACTORY, P2_FACTORY_ABI, h.provider);
+        var start = Number(ck.scannedTo) > 0 && Number(ck.scannedTo) >= from ? Number(ck.scannedTo) + 1 : from;
+        var deadlineAt = Date.now() + scanDeadlineMs(start, latest, archiveSpan(f));
+        function stepp() {
+          if (start > latest) return Promise.resolve(owners);
+          var end = Math.min(start + archiveSpan(f) - 1, latest);
+          if (onProgress) onProgress("lockers to block " + end);
+          return readRangeAdaptive(f, function (x, y) { return f.queryFilter(f.filters.LockerCreated(), x, y); }, start, end, null, null, deadlineAt).then(function (evs) {
+            evs.forEach(function (ev) { owners[String(ev.args.locker).toLowerCase()] = String(ev.args.buyer).toLowerCase(); });
+            var persistTo = Math.min(end, latest - HEAD_BUFFER);
+            if (persistTo >= from) ckptAdvance(key, persistTo, owners);
+            start = end + 1;
+            return pace(f).then(stepp);
+          });
+        }
+        return raceDeadline(stepp(), deadlineAt);
+      });
+    });
+  }
   var VD_MAX = 20;
   // Gas (VEST-100-1 part 3 fork run, web3 test_fork_panelBatchOf20_gas, Polygon mainnet block 98,060,000): dropBatch of 20
   // drops to NEW Lockers measured 2,521,552 (the master's plain transaction) / 2,527,290 (its 7702 execute()) / 2,539,545
@@ -2250,6 +2326,7 @@ window.DYAdmin = (function () {
   var saleSigner = null; // last-read sale.allowlistSigner()
 
   function refreshApprovePanel() {
+    if (P2_ON) return refreshRegistryP2();   // VEST-100-1 PHASE 2 — Approve Buyers has no working parts; the Registry gate adds the master
     var st = $("approve-status");
     var c = cfg();
     setPanelEnabled("approve", false);
@@ -2285,6 +2362,43 @@ window.DYAdmin = (function () {
       }
     }).catch(function () {
       st.innerHTML = "<span class='bad'>Could not read the sale</span> — check the DYCoinSale address in Configuration.";
+    });
+  }
+
+  // VEST-100-1 PHASE 2 — THE REGISTRY GATE (owner ruling R2, 30 Nov 2026): it unlocks for the sale's allowlistSigner (as
+  // before) OR for factory.master(), read on chain — the Vested Drop panel's check. It still only reads. Approve Buyers stays
+  // off: in phase 2 it has no working parts (ruling R1). A failed master read leaves only the signer check.
+  function refreshRegistryP2() {
+    var c = cfg();
+    setPanelEnabled("registry", false);
+    var ap = $("panel-approve");
+    if (ap) ap.style.opacity = "1";   // the one line is information, never dimmed
+    var rst = $("registry-status");
+    if (!c.dycoinSale) {
+      if (rst) rst.innerHTML = "<span class='mono'>DYCoinSale NOT CONFIGURED</span> — set the sale address to read the registry.";
+      return;
+    }
+    withEthers().then(function () {
+      var sale = new ethersRef.Contract(c.dycoinSale, SALE_ABI, readProvider());
+      return Promise.all([sale.allowlistSigner(), new ethersRef.Contract(VD_FACTORY, VD_FACTORY_ABI, readProvider()).master().catch(function () { return null; })]);
+    }).then(function (r) {
+      var signer = r[0], master = r[1];
+      saleSigner = signer;
+      var me = window.DYWallet.state.address;
+      var isSigner = eq(signer, me), isMaster = !!master && eq(master, me);
+      if (isSigner || isMaster) {
+        setPanelEnabled("registry", true);
+        if (rst) {
+          rst.innerHTML = isMaster ? P2_COPY.registryMaster : "Registry unlocked — you are the sale's allowlist signer. Reads on-chain only; nothing is signed.";
+          rst.style.color = "var(--flame-core)";
+        }
+        loadExistingAllowlist();
+      } else if (rst) {
+        rst.innerHTML = "<span class='bad'>Registry locked</span> — connect the sale's allowlist signer wallet to view purchases. Expected: <span class='mono'>" + shortAddr(signer) + "</span>.";
+        rst.style.color = "var(--gold-aged)";
+      }
+    }).catch(function () {
+      if (rst) rst.innerHTML = "<span class='bad'>Could not read the sale</span> — check the DYCoinSale address in Configuration.";
     });
   }
 
@@ -2362,7 +2476,17 @@ window.DYAdmin = (function () {
       c.holderStaking ? new ethersRef.Contract(c.holderStaking, REG_STAKE_ABI, provider).pendingRoi(wallet).catch(function () { return null; }) : Promise.resolve(null),
     ];
     return Promise.all(reads).then(function (r) {
-      return { wallet: wallet, bought: r[0], liquid: r[1], vested: r[2], staked: r[3], rewards: r[4] };
+      var row = { wallet: wallet, bought: r[0], liquid: r[1], vested: r[2], staked: r[3], rewards: r[4] };
+      if (!P2_ON) return row;
+      // VEST-100-1 PHASE 2: the wallet's locker — what it bought (its own Purchased logs) and its total and released
+      // a wallet that never opened one has no locker yet: its four cells read "—" (the CSV's are empty), never the would-be address
+      return p2Factory(provider).statusOf(wallet).then(function (st) {
+        return p2Factory(provider).isLocker(st[0]).catch(function () { return false; }).then(function (exists) {
+          if (!exists) { row.locker = null; row.lockerTotal = null; row.lockerReleased = null; return null; }
+          row.locker = st[0]; row.lockerTotal = st[1]; row.lockerReleased = st[2];
+          return boughtOf(saleArchive, st[0], c.deployBlock || 0, latest, onChunk).catch(function () { return null; });
+        });
+      }, function () { row.locker = null; row.lockerTotal = null; row.lockerReleased = null; return null; }).then(function (lb) { row.lockerBought = lb; return row; });
     });
   }
   // ═══════════════ STORE-TRACK-1 · BUNDLE SALES, COUNTED ON CHAIN ═══════════════
@@ -2506,7 +2630,15 @@ window.DYAdmin = (function () {
     out.innerHTML = "<div class='q'>Reading " + wallets.length + " wallet(s) from chain…</div>";
     cnt.textContent = "";
     registryRows = [];
+    var setAside = [];
     withEthers().then(function () {
+      if (!P2_ON) return;
+      // VEST-100-1 PHASE 2: a locker is never a buyer row of its own — its purchases show on its person's row
+      return Promise.all(wallets.map(function (w) { return p2Factory().isLocker(w).catch(function () { return false; }); })).then(function (isL) {
+        setAside = wallets.filter(function (w, i) { return isL[i]; });
+        wallets = wallets.filter(function (w, i) { return !isL[i]; });
+      });
+    }).then(function () {
       var provider = readProvider();
       return provider.getBlockNumber().then(function (latest) {
         // S-REGISTRY-HIST: build the ARCHIVE getLogs provider ONCE (drpc-first, tamed) for the deep Purchased scan; the
@@ -2531,7 +2663,8 @@ window.DYAdmin = (function () {
       });
     }).then(function () {
       cnt.textContent = registryRows.length + " wallet(s) read";
-      out.innerHTML = renderRegistryTable(registryRows, wallets.length);
+      out.innerHTML = renderRegistryTable(registryRows, wallets.length) +
+        (setAside.length ? "<div class='reg-setaside' style='font-size:0.82rem;margin:8px 0 10px;line-height:1.5;color:var(--flame-core)'>Set aside — " + setAside.map(function (a) { return "<span class='mono'>" + shortAddr(a) + "</span>"; }).join(", ") + ": " + P2_COPY.registryLocker + ".</div>" : "");
     }).catch(function () {
       out.innerHTML = "<div class='q bad'>Could not read the registry — check the contract addresses and network.</div>";
     });
@@ -2548,29 +2681,40 @@ window.DYAdmin = (function () {
     // S-REGISTRY-HIST: the Bought cell shows "busy" for a throttled/deadline-hit read — muted italic, visually distinct
     // from BOTH a real 0 (a plain numeral) and a "—" (a genuine null read). Explicit inline style (the .bad class is unstyled here).
     function boughtCell(v) { return v === BOUGHT_BUSY ? "<td class='num'><span style=\"color:var(--gold-aged);font-style:italic\">busy</span></td>" : cell(v); }
+    var nw = P2_ON ? " style='white-space:nowrap'" : "";   // VEST-100-1 PHASE 2: the locker address and the total label never break
     var body = rows.map(function (r) {
       return "<tr><td class='mono'>" + shortAddr(r.wallet) + "</td>" +
-        boughtCell(r.bought) + cell(r.liquid) + cell(r.vested) + cell(r.staked) + cell(r.rewards) + "</tr>";
+        boughtCell(r.bought) + cell(r.liquid) + cell(r.vested) + cell(r.staked) + cell(r.rewards) +
+        (P2_ON ? "<td class='mono reg-locker'" + nw + ">" + (r.locker ? shortAddr(r.locker) : "—") + "</td>" + boughtCell(r.lockerBought) + cell(r.lockerTotal) + cell(r.lockerReleased) : "") + "</tr>";
     }).join("");
-    var totalRow = "<tr class='tot'><td class='mono'>TOTAL · " + rows.length + " wallet(s)</td>" +
+    var totalRow = "<tr class='tot'><td class='mono'" + nw + ">TOTAL · " + rows.length + " wallet(s)</td>" +
       "<td class='num'>" + (any.bought ? fmtDyc18(tot.bought) : "—") + "</td>" +
       "<td class='num'>" + (any.liquid ? fmtDyc18(tot.liquid) : "—") + "</td>" +
       "<td class='num'>" + (any.vested ? fmtDyc18(tot.vested) : "—") + "</td>" +
       "<td class='num'>" + (any.staked ? fmtDyc18(tot.staked) : "—") + "</td>" +
-      "<td class='num'>" + (any.rewards ? fmtDyc18(tot.rewards) : "—") + "</td></tr>";
+      "<td class='num'>" + (any.rewards ? fmtDyc18(tot.rewards) : "—") + "</td>" + (P2_ON ? p2Totals(rows) : "") + "</tr>";
     return "<div class='reg-note'>All amounts in DYC. Bought = Σ dycOut from the sale's <span class='mono'>Purchased</span> logs. " +
       "Liquid/Vested/Staked/Rewards are live contract reads. Wallets only — no names.</div>" +
       "<div class='reg-tablewrap'><table class='grid reg-table'><thead><tr>" +
       "<th>Wallet</th><th class='num'>Bought</th><th class='num'>Liquid</th><th class='num'>Vested</th><th class='num'>Staked</th><th class='num'>Rewards</th>" +
+      (P2_ON ? "<th>Locker</th><th class='num'>Locker bought</th><th class='num'>Locker total</th><th class='num'>Locker released</th>" : "") +
       "</tr></thead><tbody>" + body + totalRow + "</tbody></table></div>";
+  }
+  // VEST-100-1 PHASE 2: the locker columns' totals (a busy or failed read is never summed)
+  function p2Totals(rows) {
+    var t = { lockerBought: 0n, lockerTotal: 0n, lockerReleased: 0n }, a = {};
+    rows.forEach(function (r) { ["lockerBought", "lockerTotal", "lockerReleased"].forEach(function (k) { if (typeof r[k] === "bigint") { t[k] += r[k]; a[k] = true; } }); });
+    return "<td></td>" + ["lockerBought", "lockerTotal", "lockerReleased"].map(function (k) { return "<td class='num'>" + (a[k] ? fmtDyc18(t[k]) : "—") + "</td>"; }).join("");
   }
   function downloadRegistryCsv() {
     if (!registryRows.length) return;
     function n(v) { if (v == null) return ""; try { return ethersRef.formatUnits(v, 18); } catch (e) { return ""; } }
-    var lines = ["wallet,bought_dyc,liquid_dyc,vested_dyc,staked_dyc,rewards_dyc"];
+    var lines = ["wallet,bought_dyc,liquid_dyc,vested_dyc,staked_dyc,rewards_dyc" + (P2_ON ? ",locker,locker_bought_dyc,locker_total_dyc,locker_released_dyc" : "")];
     registryRows.forEach(function (r) {
       var bought = r.bought === BOUGHT_BUSY ? "busy" : n(r.bought); // S-REGISTRY-HIST: don't emit an empty cell for a busy read
-      lines.push([r.wallet, bought, n(r.liquid), n(r.vested), n(r.staked), n(r.rewards)].join(","));
+      var cols = [r.wallet, bought, n(r.liquid), n(r.vested), n(r.staked), n(r.rewards)];
+      if (P2_ON) cols.push(r.locker || "", r.lockerBought === BOUGHT_BUSY ? "busy" : n(r.lockerBought), n(r.lockerTotal), n(r.lockerReleased));
+      lines.push(cols.join(","));
     });
     var blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv" });
     var a = document.createElement("a");
@@ -2613,7 +2757,7 @@ window.DYAdmin = (function () {
     var myToken = ++toranaGateToken;
     st.style.color = "var(--gold-aged)"; st.innerHTML = "Reading the claim switch…"; toranaDim(true);
     withEthers().then(function () {
-      return new ethersRef.Contract(c.accessNFT, ACCESS_ABI, readProvider()).authorizedMinters(c.toranaClaim).then(function (on) {
+      return new ethersRef.Contract(c.accessNFT, ACCESS_ABI, readProvider()).authorizedMinters(P2_ON ? P2_CLAIM : c.toranaClaim).then(function (on) {   // PHASE 2: the new claim's switch
         if (myToken !== toranaGateToken) return;
         st.style.color = on ? "var(--flame-core)" : "var(--gold-aged)";
         st.innerHTML = on
@@ -2704,6 +2848,7 @@ window.DYAdmin = (function () {
         });
       });
     }).then(function (byBuyer) {
+      if (P2_ON) return toranaStandingP2(byBuyer, cntEl);   // VEST-100-1 PHASE 2: people, through the new claim
       // the scan names the buyers; their standing is the CONTRACT'S answer (status), never the scan's sum
       var buyers = Object.keys(byBuyer);
       var claim = new ethersRef.Contract(c.toranaClaim, TCLAIM_ABI, readProvider());
@@ -2728,17 +2873,44 @@ window.DYAdmin = (function () {
     });
   }
 
+  // VEST-100-1 PHASE 2 — every buyer the sale's Purchased logs name, a Locker mapped to its PERSON (the factory's
+  // LockerCreated, cached); a LockerCreated alone (a drop or openLocker) never makes anyone a buyer. Each person's standing
+  // is the NEW claim's checks: wallet + Locker spend (spentUsdE18), claimed here, claimed at the old claim, holds a Torana.
+  // Codes: 0 eligible · 1 below USD 100 · 2 claimed here · 3 holds a Torana · 4 claimed at the old claim · -1 unreadable.
+  function toranaStandingP2(byBuyer, cntEl) {
+    var c = cfg();
+    return lockerOwners(function (lbl) { cntEl.textContent = lbl; }).then(function (owners) {
+      var people = {};
+      Object.keys(byBuyer).forEach(function (b) { people[owners[b] || b] = 1; });   // a Locker is its person, once
+      var list = Object.keys(people);
+      var rp = readProvider(), k = new ethersRef.Contract(P2_CLAIM, TCLAIM2_ABI, rp);
+      var old = new ethersRef.Contract(c.toranaClaim, TCLAIM_ABI.concat(["function claimed(address) view returns (bool)"]), rp);
+      var nft = new ethersRef.Contract(c.accessNFT, ["function balanceOf(address) view returns (uint256)"], rp);
+      var T100 = 100n * 10n ** 18n;
+      cntEl.textContent = "reading the standing of " + list.length + " ICO buyer(s)…";
+      return Promise.all(list.map(function (a) {
+        return Promise.all([k.spentUsdE18(a), k.claimed(a), old.claimed(a), nft.balanceOf(a)]).then(function (q) {
+          var s_ = q[1] ? 2 : q[2] ? 4 : q[3] > 0n ? 3 : q[0] < T100 ? 1 : 0;
+          return { addr: a, s: s_, spent: q[0], short: q[0] < T100 ? T100 - q[0] : 0n, id: null };
+        }, function () { return { addr: a, s: -1, spent: 0n, short: 0n, id: null }; });
+      })).then(function (rows) {
+        var order = [0, -1, 1, 2, 4, 3];
+        rows.sort(function (x, y) { return order.indexOf(x.s) - order.indexOf(y.s) || ((y.spent > x.spent) ? 1 : (y.spent < x.spent ? -1 : 0)); });
+        renderToranaList(rows);
+      });
+    });
+  }
   function renderToranaList(rows) {
     var st = $("torana-status"), listEl = $("torana-list"), cntEl = $("torana-count"), find = $("torana-find");
     if (find) find.disabled = false;
     var n = function (k) { return rows.filter(function (r) { return r.s === k; }).length; };
-    cntEl.textContent = n(0) + " eligible · " + n(2) + " claimed here · " + n(3) + " hold a Torana · " + n(1) + " below USD 100" + (n(-1) ? " · " + n(-1) + " unreadable" : "") + ".";
+    cntEl.textContent = n(0) + " eligible · " + n(2) + " claimed here · " + (n(4) ? n(4) + " claimed at the old claim · " : "") + n(3) + " hold a Torana · " + n(1) + " below USD 100" + (n(-1) ? " · " + n(-1) + " unreadable" : "") + ".";
     if (!rows.length) { listEl.innerHTML = "<div class='q'>No ICO buyers yet.</div>"; updateToranaClaim(); st.innerHTML = "Read complete — no ICO buyers."; return; }
     var body = rows.map(function (r) {
       var standing = r.s === -1 ? "<span class='bad'>unreadable — retry</span>"
         : r.s === 2 ? "claimed here" + (r.id ? " · Torana #" + r.id : "")
         : r.s === 1 ? "below USD 100 · USD " + toranaUsd2dp(r.short) + " short"
-        : r.s === 0 ? "<span style=\"color:var(--flame-core)\">eligible</span>" : TSTATUS[r.s];
+        : r.s === 0 ? "<span style=\"color:var(--flame-core)\">eligible</span>" : r.s === 4 ? "claimed at the old claim" : TSTATUS[r.s];
       return "<tr><td>" + (r.s === 0 ? "<input type='checkbox' class='torana-tick' data-addr='" + r.addr + "' checked>" : "") + "</td>" +
         "<td class='mono'>" + shortAddr(r.addr) + "</td><td class='num'>$" + toranaUsd2dp(r.spent) + "</td><td>" + standing + "</td></tr>";
     }).join("");
@@ -2766,7 +2938,7 @@ window.DYAdmin = (function () {
     if ($("torana-find")) $("torana-find").disabled = true;
     var provider = readProvider();
     provider.getSigner().then(function (signer) {
-      var claim = new ethersRef.Contract(c.toranaClaim, TCLAIM_ABI, signer);
+      var claim = P2_ON ? new ethersRef.Contract(P2_CLAIM, TCLAIM2_ABI, signer) : new ethersRef.Contract(c.toranaClaim, TCLAIM_ABI, signer);   // PHASE 2: the new claim, for the person
       resultsEl.innerHTML = "";
       var table = el("table", "grid");
       table.innerHTML = "<thead><tr><th>#</th><th>Buyer</th><th>Status</th><th>Detail / Tx</th></tr></thead>";
@@ -2783,7 +2955,7 @@ window.DYAdmin = (function () {
           chain = chain.then(function () {
             var cell = trs[i].querySelector(".pill").parentNode, det = trs[i].querySelector(".detail");
             return claim.claimFor.staticCall(a).then(function () {
-              var ov = { gasLimit: TORANA_CLAIM_GAS };
+              var ov = { gasLimit: P2_ON ? TORANA_LOCKER_CLAIM_GAS : TORANA_CLAIM_GAS };
               if (feeOv && feeOv.maxFeePerGas != null) { ov.maxFeePerGas = feeOv.maxFeePerGas; ov.maxPriorityFeePerGas = feeOv.maxPriorityFeePerGas; }
               return claim.claimFor(a, ov).then(function (tx) {
                 return tx.wait(1, 180000).then(function (rc) {
@@ -2797,7 +2969,7 @@ window.DYAdmin = (function () {
               cell.innerHTML = "<span class='pill fail'>refused</span>";
               det.textContent = name === "ERC721InvalidReceiver" ? "the buyer's wallet refuses NFTs (can't receive yet)"
                 : name === "NotAuthorizedMinter" ? "claims are OFF (the master's setMinter)"
-                : name === "AlreadyClaimed" || name === "HoldsTorana" || name === "AlreadyHolds" ? "already has a Torana"
+                : name === "AlreadyClaimed" || name === "HoldsTorana" || name === "AlreadyHolds" || name === "ClaimedFromOldClaim" ? "already has a Torana"
                 : name === "NotEligible" ? "below USD 100" : (e && (e.shortMessage || e.message) || "failed").slice(0, 120);
             }).then(function () {
               summary.innerHTML = "Progress: <b class='good'>" + ok + "</b> claimed · <b class='bad'>" + bad + "</b> refused/failed · " + (addrs.length - ok - bad) + " remaining.";
@@ -2838,6 +3010,7 @@ window.DYAdmin = (function () {
 
   // parse + validate the batch, then sign each (fail-never-halts, per-row status)
   function runApprove() {
+    if (P2_ON) return;   // VEST-100-1 PHASE 2 — nothing is signed on this page (owner ruling R1)
     withEthers().then(function () {
       var raw = $("approve-input").value || "";
       var results = $("approve-results");
@@ -3681,8 +3854,34 @@ window.DYAdmin = (function () {
     if ($("pd-marketsopen-close")) $("pd-marketsopen-close").onclick = function () { pdToggle("markets", false); };
   }
 
+  // VEST-100-1 PHASE 2 (owner rulings R1/R2, 30 Nov 2026). Approve Buyers: the heading stays, every other child goes (no
+  // textarea, no sign button, no download) and one line says the robot signs. The Registry intro's gate sentence names the
+  // signer or the master; its table is compacted so all ten columns fit a 1366-pixel desktop (R3).
+  function p2MountApproveRegistry() {
+    var ap = $("panel-approve");
+    if (ap) {
+      Array.prototype.slice.call(ap.children).forEach(function (n) { if (n.tagName !== "H2") ap.removeChild(n); });
+      ap.appendChild(el("p", "hint ap2-robot", P2_COPY.approveRobot));
+      ap.style.opacity = "1";
+    }
+    var rh = document.querySelector("#panel-registry p.hint");
+    if (rh) rh.innerHTML = rh.innerHTML.replace(/Gated on [\s\S]*?same as\s+Approve Buyers\./, P2_COPY.registryGate);
+    var reg = $("panel-registry");
+    if (reg) reg.classList.add("reg-p2");
+    // R3 — ten columns at 1366 wide with no sideways scroll: tighter padding, a smaller font, headings may wrap; the
+    // addresses and the total label still never break (white-space:nowrap on those cells, set in renderRegistryTable)
+    var css = document.createElement("style");
+    css.id = "reg-p2-style";
+    css.textContent = "#panel-registry.reg-p2 table.reg-table{min-width:0;font-size:0.72rem}" +
+      "#panel-registry.reg-p2 table.reg-table th{white-space:normal;padding:0.3rem 0.25rem;font-size:0.6rem;letter-spacing:0.02em;vertical-align:bottom}" +
+      "#panel-registry.reg-p2 table.reg-table td{padding:0.35rem 0.25rem}";
+    document.head.appendChild(css);
+  }
+
   function mount() {
     if (VD_ON) vdMount(); // VEST-100-1 part 3 — adds the Vested Drop panel beside Coin Drops (nothing while the factory is null)
+    if (P2_ON) { var tIntro = document.querySelector("#panel-torana p.hint"); if (tIntro) tIntro.innerHTML = P2_COPY.toranaIntro; }   // VEST-100-1 PHASE 2 — the Torana panel's intro names the new claim
+    if (P2_ON) p2MountApproveRegistry();   // VEST-100-1 PHASE 2 — Approve Buyers keeps its heading and one line (R1); the Registry intro names signer or master (R2)
     // S-ADMIN-CONNECT — bring the status strip + wallet up FIRST, before any panel wiring can throw, so the owner
     // always has a visible connection state + a Connect button no matter what happens below.
     window.DYWallet.onChange(function () { renderStatusStrip(); refreshGate(); });
