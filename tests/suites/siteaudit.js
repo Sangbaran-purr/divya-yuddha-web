@@ -107,7 +107,7 @@ async function run() {
     };
     const NOW = { html: R("mint.html"), mf: R("mf-config.js"), js: R("js/mintstatus.js") };
     const OLD = { html: HEADF("mint.html"), mf: HEADF("mf-config.js"), js: HEADF("js/mintstatus.js") };
-    const base = await mk(OLD);
+    const base = await mk(OLD, { on: false, factory: null, deployBlock: null });   // the committed page with the switch OFF (HEAD ships it on since 23ec959)
     const same = (a) => a.html === base.html && a.reqs === base.reqs && a.ls === base.ls;
     // PHASE 1 SITE STAGE 2 (2026-12-01): the shipped switch is ON now; "off" is the switch set off explicitly
     const off1 = await mk(NOW, { on: false, factory: null, deployBlock: null }), off2 = await mk(NOW, { on: false, factory: FACT, deployBlock: 1 }), off3 = await mk(NOW, { on: true, factory: null, deployBlock: null });
