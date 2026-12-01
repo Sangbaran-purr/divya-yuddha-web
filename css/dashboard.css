@@ -542,6 +542,16 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+/* REWARDS-UI-1 (owner rulings 2026-12-01) — the staking parts absent: the page closes up. Set by js/dashboard.js only
+   while the gate hides them; with the parts shown these classes are never on the page. */
+@media (min-width: 1240px) {
+  .cards.two {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+.mid-row.no-runway > .redeem-panel[style*="none"] ~ #buy-panel {
+  grid-column: 1 / -1;
+}
 .panel-box {
   border: 1px solid var(--line);
   border-radius: var(--card-radius);

@@ -644,6 +644,40 @@ window.DYDash = (function () {
     });
   }
 
+  // REWARDS-UI-1 (owner rulings 2026-12-01) — ONE GATE for the staking and rewards parts: the STAKED card, the REWARDS card,
+  // the Reward Pool Runway panel and the sidebar's Stake and Rewards links. They show, exactly as today, for a connected
+  // wallet that (a) has a staking position, credited rewards or pending rewards, (b) has a vested grant from an earlier
+  // purchase not yet activated, or (c) holds at least the Top Up floor (STAKE_FLOOR) in liquid DYC — or when a read those
+  // tests need failed (a part a holder may own is never hidden on a failed read). Otherwise — a connected wallet with none
+  // of the three, and the page before any wallet connects — they are absent and the page closes up: the balance cards
+  // fill their row ("YOUR BALANCES"), Buy DYC fills the runway's place, and the section numbers run without a gap.
+  // Staking not configured: the page as before (the gate does nothing). The page is touched ONLY when the decision changes,
+  // and showing restores the original markup exactly (no class or style attribute left behind).
+  var stakeGateShown = true;   // the markup as shipped
+  var STAKE_GATE_NUMS = [["buy-panel", "4", "3"], ["feed", "5", "4"]];
+  function stakeGateEls() {
+    var links = Array.prototype.filter.call(document.querySelectorAll(".side-nav a"), function (a) { return /^(Stake|Rewards)$/.test(a.textContent.trim()); });
+    var rw = $("runway-days");
+    return { hide: [$("card-staked"), $("card-rewards"), rw && rw.closest(".panel-box")].concat(links).filter(Boolean),
+             cards: document.querySelector("section.cards"), mid: document.querySelector(".mid-row"), head: $("cards") };
+  }
+  function setClass(e, cls, on) {
+    if (on) { e.classList.add(cls); return; }
+    e.classList.remove(cls);
+    if (e.getAttribute("class") === "") e.removeAttribute("class");
+  }
+  function applyStakeGate(show) {
+    if (!cfg().holderStaking) show = true;
+    if (show === stakeGateShown) return;
+    stakeGateShown = show;
+    var g = stakeGateEls();
+    g.hide.forEach(function (e) { setClass(e, "hidden", !show); });
+    if (g.cards) setClass(g.cards, "two", !show);
+    if (g.mid) setClass(g.mid, "no-runway", !show);
+    if (g.head && g.head.lastChild && g.head.lastChild.nodeType === 3) g.head.lastChild.nodeValue = show ? " FOUR BALANCES" : " YOUR BALANCES";
+    STAKE_GATE_NUMS.forEach(function (n) { var h = $(n[0]), num = h && h.querySelector(".sec-num"); if (num) num.textContent = show ? n[1] : n[2]; });
+  }
+
   function preConnectCards() {
     var em = $("empty-mint"); if (em) em.classList.add("hidden"); // S-PROFILE-1 — never the empty line pre-connect
     $("liq-amt").textContent = "—";
@@ -840,7 +874,7 @@ window.DYDash = (function () {
       // S-STAKE-GATE-1: the Top Up door (staking LIQUID DYC) is offered ONLY at/above the 10,000 DYC floor. Below it,
       // a quiet line states the floor + the live balance in its place. Activate (vested-activation) is NOT gated.
       "<div class='card-actions'>" +
-      "<button class='btn-g btn-green' id='act-activate'" + (st.canActivate ? "" : " disabled") + ">Activate</button>" +
+      "<button class='btn-g btn-green' id='act-activate'" + (st.canActivate && data.vest && data.vest.granted > 0n ? "" : " disabled") + ">Activate</button>" +   // REWARDS-UI-1: only with a vested grant to activate
       (stakeGateOpen ? "<button class='btn-g' id='act-topup'>Top Up</button>" : "") +
       "</div>" +
       (stakeGateOpen ? "" : "<div class='note' style='margin-top:8px;line-height:1.5'>Staking opens at 10,000 DYC (about $100) for DYC acquired by transfer. ICO purchases stake at any amount. Your balance: " + fmt(data.liquid, data.dycDec) + " DYC.</div>") +
@@ -993,6 +1027,14 @@ window.DYDash = (function () {
       } else if (c.toranaClaim) { var st = v("tSt"); d.toranaSt = st ? { s: Number(st[0]), spent: st[1], short: st[2] } : null; }
       if (c.dycoinSale) { if (ok("ico")) d.isIcoBuyer = !!v("ico"); else { d.isIcoBuyer = null; console.warn("ICO-buyer provenance read failed — staking gate follows the 10,000 DYC floor rule this cycle"); } }
       if (g && g.deskReserve != null) d.deskReserve = g.deskReserve;
+      // REWARDS-UI-1 — the staking gate, from the figures this same read already carries (no new request)
+      if (c.holderStaking) {
+        var gA = (ok("hsN") && v("hsN") > 0n) || (ok("hsRoi") && v("hsRoi") > 0n) || (ok("hsPend") && v("hsPend") > 0n);
+        var gB = !!c.vestingVault && ok("vGranted") && v("vGranted") > 0n && ok("hsReg") && !v("hsReg");
+        var gC = !!c.dycoin && ok("liq") && v("liq") >= STAKE_FLOOR;
+        var gKnown = ok("hsN") && ok("hsRoi") && ok("hsPend") && !!c.dycoin && ok("liq") && (!c.vestingVault || (ok("vGranted") && ok("hsReg")));
+        d.stakeShow = gA || gB || gC || !gKnown;   // a failed read never hides a part
+      }
       // VEST-100-1 — THE LOCKER: every figure (and the vault's DEX Day, which places the steps), or the busy face — never a 0
       if (lockersOn()) {
         if (ok("lk") && g && g.vest) { var lk = v("lk"); d.lock = { addr: lk[0], total: lk[1], released: lk[2], collectable: lk[3], next: Number(lk[4]), dexDay: g.vest.dexDay }; }
@@ -1055,6 +1097,7 @@ window.DYDash = (function () {
     renderLiquid(); renderVesting(); renderStaked(); renderRewards(); renderRunway(); renderWinnings();
     renderEmptyMint();
     renderPolBanner();
+    applyStakeGate(data.stakeShow !== false);   // REWARDS-UI-1
   }
   function readFailed() {
     // the one combined read failed → the whole line is down: retry + the ruled sentence (never single calls)
@@ -1066,6 +1109,7 @@ window.DYDash = (function () {
     renderEmptyMint();
     renderBuy();
     wireReadRetry();
+    applyStakeGate(true);   // REWARDS-UI-1: the read failed — a part a holder may own is never hidden
   }
   // full: also the wallet-independent figures (first connected read, after a transaction, Try again)
   function refresh(full) {
@@ -1075,7 +1119,7 @@ window.DYDash = (function () {
     // this the card renders an empty box to everyone who has not connected, which is what a browser run found.
     renderWinnings();
     lastWalletKey = walletKey();
-    if (!isConnected()) { dimCards(true); preConnectCards(); return; }
+    if (!isConnected()) { dimCards(true); preConnectCards(); applyStakeGate(false); return; }   // REWARDS-UI-1: absent before a wallet connects
     dimCards(false);
     resumePendingTx(); // S-BUY-RESUME: on every connected load/cycle, reconcile any tx persisted before a drop/refresh
     withEthers().then(function () {

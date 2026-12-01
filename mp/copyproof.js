@@ -804,6 +804,19 @@ ok("SR4 · the USD card and the bundle + top-up roads stop on a moved price with
 ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve and buy) and stops on a moved price",
    (STORE.match(/freshCardThen\(btn, msg, row, function \(\) \{ do(ApproveThenSwap|Buy)\(/g) || []).length >= 3 && /stop = PRICE_CHANGED/.test(STORE));
 
+// REWARDS-UI-1 (owner rulings 2026-12-01) — the balances heading: "FOUR BALANCES" with the staking parts shown, "YOUR BALANCES"
+// with them absent (docs/DASHBOARD_DESIGN_v1.md §17 → js/dashboard.js applyStakeGate; the shown face is dashboard.html's own).
+{
+  const RU_DOC = (fs.readFileSync(path.resolve(__dirname, "..", "docs", "DASHBOARD_DESIGN_v1.md"), "utf8").split("## 17.")[1] || "");
+  const DHTML = fs.readFileSync(path.resolve(__dirname, "..", "dashboard.html"), "utf8");
+  console.log("\n── REWARDS-UI-1 · the balances heading (DASHBOARD_DESIGN_v1 §17 → dashboard.js) ──");
+  for (const [tag, line] of [["RU1 four", "FOUR BALANCES"], ["RU2 your", "YOUR BALANCES"]]) {
+    ok(tag + " — in §17 of the doc", RU_DOC.split("\n").some((l) => l.replace(/^- /, "").trim() === line), line);
+    ok(tag + " — carried verbatim by dashboard.js", DASH.indexOf('" ' + line + '"') >= 0, line);
+  }
+  ok("RU3 · the shown face is dashboard.html's own heading (the gate restores it word for word)", DHTML.indexOf('<span class="sec-num">2</span> FOUR BALANCES</div>') >= 0);
+}
+
 const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + LK_P2.length + LK_P2B.length + LK_P2E.length + RR_LAW.length + SR_LAW.length;
 console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail) + " (" + RULED_ALL + " ruled lines × doc+code across EIGHT pairs, + " + (pass + fail - RULED_ALL * 2) + " structural)");
 process.exit(fail === 0 ? 0 : 1);

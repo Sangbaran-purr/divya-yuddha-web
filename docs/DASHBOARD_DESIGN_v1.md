@@ -425,3 +425,23 @@ before lockers. It works only for the wallet that `factory.master()` names, read
 locker address, at most 20 lines a batch, no reference id twice in one batch; an address written all in lowercase or all
 in uppercase (no checksum) is warned and needs its own tick, and signs approve(factory, exact total) then drop or dropBatch, each simulated
 first; the allowance is 0 after a successful send.
+
+## 17. THE STAKING AND REWARDS PARTS, SHOWN TO WHOEVER CAN USE THEM (REWARDS-UI-1, owner rulings 2026-12-01)
+
+One gate (`applyStakeGate` in `js/dashboard.js`, decided in the one combined read — no new request) for the STAKED card, the
+REWARDS card, the Reward Pool Runway panel and the sidebar's Stake and Rewards links. They show, exactly as before, for a
+connected wallet when at least one is true: **(a)** it has a staking position, credited rewards or pending rewards
+(`positionCount`, `roi`, `pendingRoi`); **(b)** it has a vested grant from an earlier purchase not yet activated
+(`VestingVault.grantedTo` > 0 and not `vestedRegistered`); **(c)** it holds at least 10,000 liquid DYC (the Top Up floor,
+`STAKE_FLOOR`). Otherwise — a connected wallet with none of the three, and the page before any wallet connects — they are
+absent and the page closes up: the two remaining balance cards fill their row, Buy DYC takes the runway's place, and the
+section numbers run without a gap (Buy DYC 3, Transaction Feed 4). After a wallet connects, a read these tests need that
+fails shows the parts as before — a part a holder may own is never hidden on a failed read. The gate decides on the read's
+answer: between connecting and the first answer the parts stay as they were before the wallet connected. Staking not
+configured: the page as before. Same build: **Activate is enabled only when the wallet has a vested grant to activate**
+(the vesting read's grant > 0 and not yet registered). Untouched: the Withdraw card, the Liquid and Vesting cards, the
+Locker part, the buy panel, the feed, every other page.
+
+### Ruled copy (pinned by `mp/copyproof.js`, doc → `js/dashboard.js`)
+- FOUR BALANCES
+- YOUR BALANCES
