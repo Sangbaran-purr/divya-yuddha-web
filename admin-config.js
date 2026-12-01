@@ -39,9 +39,11 @@ window.DY_ADMIN_CONFIG = {
     dropDesk: "0x28813f882E3DaefC6329Adf85005Fbfd31CaB8fa", // Drop Desk (coupon sign/publish/cancel/figures; owner=timelock, signer=PROD_OWNER)
     waveCardSale: "0x89f477BEa193956a724f3222fF4DF0f5267F6E92", // W3-REDEPLOY-WAVE — reborn WaveCardSale (Price Desk gate owner()==connected + setPrice/setSupplyCap/setSalesOpen target)
     waveCardMarket: "0x5Ab2F48Eae60169A4028e7ba8bA3cA664Bea5Fe1", // W3-REDEPLOY-WAVE — reborn WaveCardMarket (Price Desk marketsOpen switch target)
-    // VEST-100-1 — the LockerFactory (the Vested Drop panel; its gate is factory.master() == the connected wallet). NULL
-    // until the ceremony deploys it: null keeps the panel NOT CONFIGURED with every control disabled.
-    lockerFactory: null,
+    // VEST-100-1 — the LockerFactory (the Vested Drop panel; its gate is factory.master() == the connected wallet). Deployed
+    // 2026-12-01 by the master (Card D1, tx 0x0ea2b2d0…0938, block 98,273,152); bytecode gate PASS; Sourcify exact_match.
+    // Phase 1 site stage 1 (runbook §5a): the admin panel only — mf-config.js is untouched (lockers.on stays false).
+    // Setting this back to null switches the panel off (the admin page returns byte-identical to before).
+    lockerFactory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",
     // VEST-100-1 part 3 — the 48h TimelockController, one of the addresses the Vested Drop panel refuses to drop to
     // (verbatim from the web3 repo's docs/MAINNET_STACK_2026-08-15.md, contract #1). Read only by that panel.
     timelock: "0xe684a6888F024C551DadEDAc193283174C2b828E",
@@ -51,8 +53,8 @@ window.DY_ADMIN_CONFIG = {
   // VEST-100-1 PHASE 2 — the admin pages' own switch for portal purchases into lockers (file only, no browser override).
   // Phase 2 admin code runs ONLY when this is true AND the LockerFactory AND the ToranaLockerClaim above are both named.
   lockersBuy: false,
-  // VEST-100-1 — the LockerFactory's birth block. NULL until the ceremony.
-  lockerDeployBlock: null,
+  // VEST-100-1 — the LockerFactory's birth block (its deploy transaction's block, 2026-12-01).
+  lockerDeployBlock: 98273152,
 
   // The block the contracts were deployed at — the mint-history scan starts here
   // (0 falls back to a full chunked scan). The mainnet money-stack deploy block keeps the getLogs range tiny.

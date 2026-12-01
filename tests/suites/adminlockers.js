@@ -238,7 +238,9 @@ async function run() {
 
   // ═══ AS · THE THREE STATES ═══
   console.log("\n── AS · the three states ──");
-  ok("AS0 · the shipped admin-config.js names no factory, no locker claim, and its phase-2 switch is off", /lockerFactory: null,/.test(READ("admin-config.js")) && /toranaLockerClaim: null,/.test(READ("admin-config.js")) && /lockersBuy: false,/.test(READ("admin-config.js")));
+  // PHASE 1 SITE STAGE 1 (2026-12-01): the shipped admin-config.js names the mainnet factory; "everything off" (AS1, AS2) is the
+  // factory switched OFF (null) on both sides — the committed page vs the working code
+  ok("AS0 · the shipped admin-config.js names the mainnet factory (phase 1 stage 1), no locker claim, and its phase-2 switch is off", /lockerFactory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(READ("admin-config.js")) && /toranaLockerClaim: null,/.test(READ("admin-config.js")) && /lockersBuy: false,/.test(READ("admin-config.js")));
   // the chain reads are compared as a sorted list: every read, each the same number of times. Their ORDER is not compared —
   // the committed page sends some reads together (e.g. AccessNFT.owner() beside eth_blockNumber) and the order they reach the
   // chain is a race (measured: 1 run in 7, the committed page vs the off page, the same reads in a different order).
@@ -246,10 +248,10 @@ async function run() {
   const sameSnap = (a, b) => a.dom === b.dom && JSON.stringify(a.wallet) === JSON.stringify(b.wallet) && JSON.stringify(sortedReads(a.reads)) === JSON.stringify(sortedReads(b.reads)) && a.ls === b.ls && JSON.stringify(a.fetches) === JSON.stringify(b.fetches);
   const why = (a, b) => "dom " + (a.dom === b.dom) + " wallet " + firstDiff(a.wallet, b.wallet) + " reads " + firstDiff(sortedReads(a.reads), sortedReads(b.reads)) + " (" + a.reads.length + " vs " + b.reads.length + ") ls " + (a.ls === b.ls) + " fetches " + firstDiff(a.fetches, b.fetches);
   for (const [who, wallet] of [["the owner (sale signer + factory master)", OWNER], ["no wallet connected", null]]) {
-    const base = await visitAdmin(c, wallet, Object.assign({}, OLD, { patch: patchOf(c, {}) })); H.teardown(base.h);
-    const now = await visitAdmin(c, wallet, { patch: patchOf(c, {}) }); H.teardown(now.h);
+    const base = await visitAdmin(c, wallet, Object.assign({}, OLD, { factory: null, patch: patchOf(c, {}) })); H.teardown(base.h);
+    const now = await visitAdmin(c, wallet, { factory: null, patch: patchOf(c, {}) }); H.teardown(now.h);
     ok("AS1 · everything off, " + who + ": the admin page is the committed page (DOM, wallet requests, reads, storage)", sameSnap(base.snap, now.snap), why(base.snap, now.snap));
-    const off2 = await visitAdmin(c, wallet, { patch: patchOf(c, { claim: c.cAddr, buy: true }) }); H.teardown(off2.h);
+    const off2 = await visitAdmin(c, wallet, { factory: null, patch: patchOf(c, { claim: c.cAddr, buy: true }) }); H.teardown(off2.h);
     ok("AS2 · phase 2 asked for with no factory named, " + who + ": still the committed page", sameSnap(base.snap, off2.snap), why(base.snap, off2.snap));
   }
   const P1V = [["lockersBuy false", { claim: c.cAddr, buy: false }], ["no locker claim", { claim: null, buy: true }], ["lockersBuy not exactly true", { claim: c.cAddr, buy: "true" }], ["the keys absent", {}]];

@@ -145,10 +145,13 @@ async function run() {
   // ═══ VO · OFF IS OFF ═══
   console.log("\n── VO · the factory null: the admin page byte-identical to the committed sources ──");
   const OLD = { htmlSrc: HEAD("admin.html"), cfgSrc: HEAD("admin-config.js"), adminSrc: HEAD("js/admin.js") };
-  ok("VO0 · the shipped admin-config.js names no LockerFactory (the panel's switch is off)", /lockerFactory: null,/.test(READ("admin-config.js")));
+  // PHASE 1 SITE STAGE 1 (2026-12-01): the shipped admin-config.js now names the mainnet factory and its block. "Off" is
+  // proven by switching the factory OFF (null) on both sides: the committed page vs the working code with the factory null.
+  ok("VO0 · the shipped admin-config.js names the mainnet LockerFactory 0x210b8e2B…e45b and its deploy block 98,273,152 (phase 1 stage 1)",
+     /lockerFactory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(READ("admin-config.js")) && /lockerDeployBlock: 98273152,/.test(READ("admin-config.js")));
   for (const [who, wallet] of [["the master", MASTER], ["a stranger", stranger], ["no wallet connected", null]]) {
-    const base = await visitAdmin(c, wallet, OLD); H.teardown(base.h);
-    const now = await visitAdmin(c, wallet, {}); H.teardown(now.h);
+    const base = await visitAdmin(c, wallet, Object.assign({ factory: null }, OLD)); H.teardown(base.h);
+    const now = await visitAdmin(c, wallet, { factory: null }); H.teardown(now.h);
     const same = base.snap.dom === now.snap.dom && JSON.stringify(base.snap.wallet) === JSON.stringify(now.snap.wallet)
       && JSON.stringify(base.snap.reads) === JSON.stringify(now.snap.reads) && base.snap.ls === now.snap.ls && JSON.stringify(base.snap.fetches) === JSON.stringify(now.snap.fetches);
     ok("VO · " + who + ": DOM, " + now.snap.wallet.length + " wallet requests in order (with params), " + now.snap.reads.length + " read-host requests and localStorage identical to HEAD; no Vested Drop panel",
