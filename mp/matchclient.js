@@ -37,7 +37,7 @@
     var onRelay = deps.onRelay || null;
     function relay(e) { if (!onRelay) return; try { onRelay(e); } catch (err) { log("relay host threw: " + (err && err.message ? err.message : err)); } }
     var heldMirror = [];           // S-HALL-WIRE-1 — mirror-road frames that land while the engine is still loading
-    var HELD_WHILE_ENGINE = { apply: 1, resync: 1, result: 1, abandoned: 1, clock: 1, turn: 1, phase: 1, "opponent-vanished": 1, "opponent-returned": 1 };
+    var HELD_WHILE_ENGINE = { apply: 1, resync: 1, result: 1, abandoned: 1, clock: 1, turn: 1, phase: 1, "opponent-vanished": 1, "opponent-returned": 1, "you-returned": 1 };
     var ws = null, nonce = null, devMode = false, chain = null;
     var me = null;                 // my address
     var tables = [];
@@ -51,7 +51,12 @@
                                    //   frame for an older match). It never rides the match screen; the Hall gives it
                                    //   the lobby home. A slip renders only in the context of the match it names.
     var clock = null;              // M-P6 — { kind, seat, deadline, thinkMs, warnMs } (server-broadcast; client draws only)
-    var vanish = null;             // M-P6 — { deadline } while the opponent is in the 90s grace
+    var vanish = null;             // M-P6 — { deadline } while the opponent is away. HALL-WALKOVER-1: + { walkover, localDeadline } —
+                                   //   the countdown is DISPLAY ONLY (S4): drawn from the server's remainingMs at receipt, never
+                                   //   compared with the server's own clock, never deciding anything (the server sends the result)
+    var selfReturn = null;         // HALL-WALKOVER-1 — { absences, absenceMax, awayMs, awayTotalMs, at } after MY absence ended
+    var absenceExpired = null;     // HALL-WALKOVER-1 — { matchId } my own clock ran out; the result follows from the server
+    var seatMoved = null;          // HALL-WALKOVER-1 (R9) — { matchId, at } my seat went to my other window
     var lossLimit = null;          // M-P6 — { cap, netLossToday, remaining }
     var authMode = null, authAddr = null; // for auto-reconnect: replay the same auth on a dropped socket
     var lastOpened = null;         // S-HALL-L3-FIX-1 (B2) — the server's {opened} ack, surfaced to the view
@@ -115,7 +120,7 @@
         oppHandCount: v.oppHand.count, oppHandRevealed: !!v.oppHand.revealed, oppHandCards: v.oppHand.cards || null,
         myMulliganed: v.myMulliganed, oppMulliganed: v.oppMulliganed,
         outcome: outcome, lastReject: lastReject, settlement: settlement, pendingSlip: pendingSlip,
-        clock: clock, vanish: vanish, lossLimit: lossLimit, reconnecting: reconnecting,
+        clock: clock, vanish: vanish, lossLimit: lossLimit, reconnecting: reconnecting, selfReturn: selfReturn,
         redacted: true, legal: v.legal, lastMove: v.lastMove, deckCounts: v.deckCounts,
         // S-HALL-CHROME-1 (M2) — the lobby list rides the MATCH view too. Without it the Hall's `tables` cannot be
         // updated while a battle owns the screen (its onUpdate returns before the lobby reconcile), so the floor
@@ -125,7 +130,7 @@
     }
     function view() {
       if (redacted && serverView && match) return normalizeServerView(serverView);
-      if (!g || !match) return { screen: "lobby", me: me, tables: tables, seatedElsewhere: seatedElsewhere, connected: !!(ws && ws.readyState === 1), settlement: settlement, pendingSlip: pendingSlip, lossLimit: lossLimit, reconnecting: reconnecting, lastReject: lastReject, lastOpened: lastOpened }; // S-HALL-L2: lastReject surfaces server refusals (FREE tier-0, join-not-locked, loss backstop) to the Hall
+      if (!g || !match) return { screen: "lobby", me: me, tables: tables, seatedElsewhere: seatedElsewhere, connected: !!(ws && ws.readyState === 1), settlement: settlement, pendingSlip: pendingSlip, lossLimit: lossLimit, reconnecting: reconnecting, lastReject: lastReject, lastOpened: lastOpened, absenceExpired: absenceExpired, seatMoved: seatMoved, outcome: outcome }; // S-HALL-L2: lastReject surfaces server refusals (FREE tier-0, join-not-locked, loss backstop) to the Hall
       var seat = match.seat, mine = g.players[seat], opp = g.players[1 - seat];
       var legal = (phase === "play" && turn === seat) ? E.playableIndices(g, seat) : [];
       return {
@@ -138,7 +143,7 @@
         oppHandCount: opp.hand.length, // COUNT only in the UI (peekable in memory — the free-era cost, Q1)
         myMulliganed: mine.mulliganed, oppMulliganed: opp.mulliganed,
         outcome: outcome, lastReject: lastReject, settlement: settlement, pendingSlip: pendingSlip,
-        clock: clock, vanish: vanish, lossLimit: lossLimit, reconnecting: reconnecting,
+        clock: clock, vanish: vanish, lossLimit: lossLimit, reconnecting: reconnecting, selfReturn: selfReturn,
         tables: tables,                     // S-HALL-CHROME-1 (M2) — see normalizeServerView
       };
     }
@@ -209,6 +214,7 @@
         // build the MIRROR — identical newGame args on both clients + the server → identical deterministic deal
         g = E.newGame({ p0: m.p0, p1: m.p1, p0Faction: m.p0Faction, p1Faction: m.p1Faction, rng: seeded(m.seed) });
         phase = "mulligan"; turn = g.turn; lastSeq = 0; outcome = null; lastReject = null; clock = null; vanish = null; reconnecting = false; redacted = false; serverView = null;
+        absenceExpired = null; seatMoved = null; if (!selfReturn || selfReturn.matchId !== m.matchId) selfReturn = null;
         settlement = null;         // S-HALL-SLIP-SCOPE-1 — a new match starts with an empty strip by law, not by luck.
         log("match " + m.matchId + " — you are seat " + m.seat + " (" + (m.seat === 0 ? m.p0Faction : m.p1Faction) + ")");
         // the deal, for a host that draws the battle itself: exactly the fields the frame is ruled to receive
@@ -224,6 +230,7 @@
         // M-A3 STAKED road — NO seed, NO mirror. The client is a pure view renderer; state arrives as {view}s.
         match = { matchId: m.matchId, seat: m.seat, opponent: m.opponent, winTarget: m.winTarget };
         redacted = true; g = null; serverView = null; outcome = null; lastReject = null; clock = null; vanish = null; reconnecting = false;
+        absenceExpired = null; seatMoved = null; if (!selfReturn || selfReturn.matchId !== m.matchId) selfReturn = null;
         settlement = null;         // S-HALL-SLIP-SCOPE-1 — same law on the staked road.
         log("staked match " + m.matchId + " (redacted) — you are seat " + m.seat + " (" + (m.seat === 0 ? m.p0Faction : m.p1Faction) + ")");
         relay({ kind: "match-redacted", matchId: m.matchId, seat: m.seat, p0Faction: m.p0Faction, p1Faction: m.p1Faction });   // S-HALL-STAKED-1 (R1) — the deal; NO seed on this road
@@ -246,7 +253,21 @@
         relay({ kind: "resync", matchId: match && match.matchId, moves: (m.moves || []).slice() }); push(); return;
       }
       if (m.type === "clock") { clock = { kind: m.kind, seat: m.seat, deadline: m.deadline, thinkMs: m.thinkMs, warnMs: m.warnMs }; push(); return; }
-      if (m.type === "opponent-vanished") { vanish = { deadline: m.deadline, graceMs: m.graceMs }; clock = null; log("opponent disconnected — " + Math.round((m.graceMs || 90000) / 1000) + "s to reconnect"); push(); return; }
+      if (m.type === "opponent-vanished") {
+        // HALL-WALKOVER-1 (S4) — a server that sends remainingMs is the walkover server: the countdown is drawn from the
+        //   moment THIS frame arrived plus the server's remainingMs (no cross-clock compare). An older server sends only
+        //   its absolute deadline; that is kept as it was. Either way the number is a picture — the server decides.
+        vanish = { deadline: m.deadline, graceMs: m.graceMs, walkover: !!m.walkover, localDeadline: m.remainingMs != null ? Date.now() + Number(m.remainingMs) : m.deadline };
+        clock = null; log("opponent disconnected — " + Math.round((m.remainingMs != null ? m.remainingMs : (m.graceMs || 90000)) / 1000) + "s on the clock"); push(); return;
+      }
+      if (m.type === "you-returned") { selfReturn = { matchId: m.matchId, absences: m.absences, absenceMax: m.absenceMax, awayMs: m.awayMs, awayTotalMs: m.awayTotalMs, at: Date.now() }; log("back in the match — absence " + m.absences + " of " + m.absenceMax); push(); return; }
+      if (m.type === "absence-expired") { absenceExpired = { matchId: m.matchId, at: Date.now() }; log("my own clock ran out — the result comes from the server"); push(); return; }
+      if (m.type === "seat-moved") {
+        // HALL-WALKOVER-1 (R9) — my seat went to my other window. This window is a lobby again; it must not reconnect
+        //   into the match on its own (the other window holds it).
+        seatMoved = { matchId: m.matchId, at: Date.now() }; match = null; g = null; redacted = false; serverView = null; phase = null; clock = null; vanish = null; outcome = null;
+        log("the match moved to another window"); push(); return;
+      }
       if (m.type === "opponent-returned") { vanish = null; log("opponent reconnected — play resumes"); push(); return; }
       if (m.type === "apply") {
         // the server VALIDATED this move; replay it on the mirror in seq order (lockstep). INDEX-BASED — the mirror
@@ -259,7 +280,7 @@
         push(); return;
       }
       if (m.type === "reject") { lastReject = m.reason; log("REJECTED: " + m.reason); if (match) relay({ kind: "reject", matchId: match.matchId, reason: m.reason }); push(); return; }
-      if (m.type === "result") { outcome = { kind: "result", winner: m.winner, roundWins: m.roundWins, forfeit: !!m.forfeit, reason: m.reason }; phase = "over"; clock = null; vanish = null; log("RESULT winner=" + m.winner + " " + m.roundWins.join("-") + (m.forfeit ? " (forfeit)" : "")); relay({ kind: "result", matchId: m.matchId != null ? m.matchId : (match && match.matchId), winner: m.winner, roundWins: m.roundWins, forfeit: !!m.forfeit }); push(); return; }
+      if (m.type === "result") { outcome = { kind: "result", matchId: m.matchId != null ? String(m.matchId) : null, winner: m.winner, roundWins: m.roundWins, forfeit: !!m.forfeit, reason: m.reason, walkover: !!m.walkover, why: m.why || null, draw: !!m.draw, seat: m.seat != null ? m.seat : (match ? match.seat : null) }; phase = "over"; clock = null; vanish = null; log("RESULT winner=" + m.winner + " " + m.roundWins.join("-") + (m.forfeit ? " (forfeit)" : "")); relay({ kind: "result", matchId: m.matchId != null ? m.matchId : (match && match.matchId), winner: m.winner, roundWins: m.roundWins, forfeit: !!m.forfeit }); push(); return; }
       if (m.type === "abandoned") { outcome = { kind: "abandoned", reason: m.reason }; phase = "over"; clock = null; vanish = null; log("ABANDONED: " + m.reason); relay({ kind: "abandoned", matchId: m.matchId != null ? m.matchId : (match && match.matchId), reason: m.reason, roundWins: g ? [g.players[0].roundWins, g.players[1].roundWins] : null }); push(); return; }
       if (m.type === "settlement") {
         // the referee-signed slip. The WINNER casts settle from their own wallet (Q3); the loser gets it for
@@ -267,7 +288,11 @@
         // S-HALL-SLIP-SCOPE-1 — matchId is KEPT. The server has named the match on this frame since the beginning
         //   (wshub {settlement} carries it on both roads); the client used to drop it, which is what let an old slip
         //   render as a live match's outcome. Persisted with the record, so a resumed slip knows its own match.
-        var rec = { matchId: m.matchId != null ? String(m.matchId) : null, escrowMatchId: m.escrowMatchId, stake: m.stake, result: m.result, resultName: m.resultName, youWon: !!m.youWon, winnerSeat: m.winnerSeat, slip: m.slip, refereeAddress: m.refereeAddress, forfeit: !!m.forfeit, settled: false, at: Date.now() };
+        var rec = { matchId: m.matchId != null ? String(m.matchId) : null, escrowMatchId: m.escrowMatchId, stake: m.stake, result: m.result, resultName: m.resultName, youWon: !!m.youWon, winnerSeat: m.winnerSeat, slip: m.slip, refereeAddress: m.refereeAddress, forfeit: !!m.forfeit, settled: false, at: Date.now(),
+          walkover: !!m.walkover, why: m.why || null, keeperPays: !!m.keeperPays };   // HALL-WALKOVER-1 — the keeper casts it (the player has nothing to press)
+        // HALL-WALKOVER-1 (S2) — the server may hand a slip again (at a sign-in, after a restart): a record already marked
+        //   settled in this browser stays settled — a delivery never re-opens a paid pot.
+        try { var had = typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(slipKey(m.escrowMatchId)) || "null") : null; if (had && had.settled) { rec.settled = true; rec.terminalState = had.terminalState; rec.at = had.at || rec.at; } } catch (e) {}
         clock = null; vanish = null;
         persistSlip(rec);
         fileSlip(rec);
@@ -404,6 +429,8 @@
           });
         }).catch(function (e) { settlement.casting = false; settlement.castError = e.message; push(); throw e; });
       },
+      // HALL-WALKOVER-1 (R9) — "Return to your match": the server moves this address's live seat to THIS session.
+      returnToMatch: function () { seatMoved = null; return send({ type: "return" }); },
       requestSlip: function (escrowMatchId) { send({ type: "get-slip", escrowMatchId: escrowMatchId || (settlement && settlement.escrowMatchId) }); },
       // S-HALL-SLIP-SCOPE-1 — a resumed slip is by definition not the live match's business: it goes to pendingSlip,
       //   which the Hall gives the lobby home. It NEVER reaches the match slot.

@@ -272,8 +272,12 @@ async function main() {
        dismissWrites.join(" | ").trim() + " // callers: " + callers.map((l) => l.trim().slice(0, 80)).join(" | "));
     ok("road 6 · a join is REFUSED when the seat's socket is not open — no room is created into the void",
        hub.indexOf('openerWs.readyState !== 1') >= 0);
-    ok("road 8 · the live-sibling refusal is still PRESENCE-1's line (a seat on a LIVE socket is never taken)",
-       hub.indexOf("if (!(R.vanished === seat || !bound || bound.readyState !== 1)) return false;") >= 0);
+    // HALL-WALKOVER-1: the line reads isAway(R, seat) for the old R.vanished === seat (per-seat absences). The ONE ruled
+    //   exception is R9's explicit "Return to your match" — the same address (seatHeld reads the session's own address),
+    //   asked for by that player, and the old window is told seat-moved.
+    ok("road 8 · the live-sibling refusal is still PRESENCE-1's line (a seat on a LIVE socket is never taken at sign-in); only R9's asked-for return moves it",
+       hub.indexOf("if (!(isAway(R, seat) || !bound || bound.readyState !== 1)) return false;") >= 0 &&
+       /if \(m\.type === "return"\) \{\s*const held = seatHeld\(s\);/.test(hub) && hub.indexOf('send(old, { type: "seat-moved", matchId: mid })') >= 0);
   }
 
   servers.forEach((b) => { try { b.srv.close(); } catch (e) {} });

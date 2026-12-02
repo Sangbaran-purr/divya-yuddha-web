@@ -92,7 +92,8 @@ async function main() {
   const cfg = { PORT: 0, ALLOW_ORIGIN: "*", DEV_ADDRESS_MODE: true, NONCE_TTL_MS: 300000, TIERS: [0, 10, 50, 200, 1000],
     TIER_STAKES: { 10: S, 50: 50n * DEC, 200: 200n * DEC, 1000: 1000n * DEC }, STAKE_MIN: 10n * DEC, STAKE_MAX: 10000n * DEC,
     MATCH_RPC_URL: RPC, STAKE_ESCROW_ADDRESS: escAddr, DYC_ADDRESS: dycAddr, STAKING_ENABLED: true,
-    DARK_PAGE_ENABLED: false, FRIEND_TABLES_WITHHELD: false };
+    DARK_PAGE_ENABLED: false, FRIEND_TABLES_WITHHELD: false,
+    ABSENCE_MS: 1500 };   // HALL-WALKOVER-1: a battle left mid-match now ends on the absence clock (short here) — the friend is free for the next one
   const srv = makeServer(cfg);
   makeHub(srv, cfg, makeLobby(cfg.TIERS), () => {}, { E: loadGuardedEngine().engine, rng, createRoom, access: require(path.join(MS, "test/accessstub")).HOLDER_STUB,   /* FREE-PLAY-1: the hub fails closed without a gate; every address holds a Torana here */
     store: makeMatchStore({ file: path.join(os.tmpdir(), "dy_slipscope.jsonl") }),
@@ -208,6 +209,7 @@ async function main() {
        !!strip0 && t0.indexOf(LIE_LOSS) >= 0, t0 || "(no strip — the reproduction did not fire)");
     H.teardown(h0);
     try { fr0.c.disconnect && fr0.c.disconnect(); } catch (e) {}
+    await H.sleep(2500);   // HALL-WALKOVER-1 (R9): the friend stays seated until the left seat's clock runs out (a walkover) — then it may open again
   }
 
   const fr = await friendOpens();

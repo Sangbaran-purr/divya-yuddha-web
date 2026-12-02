@@ -614,3 +614,46 @@ CONCEDE is REMOVED: the match server plays "concede" as a Pass (MULTI-
 PLAYER_DESIGN A1), so the button only duplicated "Pass round" while its
 name promised more.
 
+## AMENDMENT 2026-12-02 (HALL-WALKOVER-1) - THE 2-MINUTE WALKOVER
+=====================================================
+Owner rulings R1-R9 (2 Dec 2026). PROPOSED WORDING - for the owner's
+approval; built as below and pinned by mp/copyproof.js (doc -> mp/hall.js).
+Every number on these screens is the MATCH SERVER's: the countdown is drawn
+from the server's remaining time (display only), and every result comes from
+the server. Phone portrait first; the lines sit in the battle's status strip
+(above the board) and in the result strip, in the house style - no new colours.
+
+THE PRESENT PLAYER, while the opponent is away (R1; m:ss counts down):
+- Opponent disconnected. The win is yours in [1:58].
+
+THE ABSENT PLAYER, back in time (R2), for a few seconds:
+- You're back - the match goes on.
+- Away [1] of [3] times - [0:42] of [3:00] used.
+
+THE RESULT - walkover (R4/R8, staked and free):
+- Your opponent did not come back in time - you win by walkover.
+- You were away too long - your opponent wins by walkover.
+- You left the match more than 3 times - your opponent wins by walkover.
+- You were away for 3 minutes in total - your opponent wins by walkover.
+
+THE RESULT - both away, or a server restart (R4/R7):
+- Both players were away too long - the match is a draw.
+- The match was cut short by a server restart - it is a draw.
+
+WHILE THE KEEPER PAYS (R6/R7) - no button; the strip reads the escrow every
+15 seconds and turns to "paid" when it is settled:
+- The pot is yours - [95] DYC. Nothing to press: it reaches your wallet in about 2 minutes.
+- Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in about 2 minutes.
+- Paid - [95] DYC is in your wallet.
+- Refunded - both stakes are back in full.
+A loser of a staked walkover keeps today's line ("You lost this match - the
+winner collects the pot."). If the keeper has not paid 10 minutes after the
+slip arrived, today's COLLECT / REFUND BOTH STAKES button returns.
+
+THE LOBBY (R9) - the seated line (amendment 2026-09-10a) gains its act, and
+the doors shut while the player is seated:
+- Return to your match
+- Finish your match first - return to it above.
+- Your match moved to your other window.
+- You were away too long. The result will show here as soon as it is decided.
+

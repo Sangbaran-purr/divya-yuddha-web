@@ -654,6 +654,11 @@ html.hall-match-live .hall-wrap > .hall-frame-host:not([hidden]) > .hall-frame {
   width: 100%; height: 100%; min-height: 0; flex: none; border: 0; outline: 0; border-radius: 0; }
 
 .hall-free-result .hall-settle-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+/* HALL-WALKOVER-1 (R1/R2) — the walkover countdown and the "you're back" line are longer than the old vanish line and,
+   while a match is live, sit OVER the top of the board (the strip overlay above). On a phone they take two lines over
+   the game's own title, so they carry a solid plate in the house colours (ink, the dim gold edge) — readable over any
+   board, no new colour. */
+.hall-walkover-cd, .hall-walkover-back { background: var(--ink); border: 1px solid var(--gold-dim-25); border-radius: 8px; padding: 6px 12px; letter-spacing: .1em; line-height: 1.5; max-width: calc(100vw - 24px); box-sizing: border-box; }
 /* S-HALL-STRIPS-1 (R4) — THE STRIP SLOT above the frame: statusStrip's lines (reconnecting, the vanish line, the
    thinking clock) in a FIXED one-line slot, so a line coming or going never changes the frame's height and the game
    never re-lays out mid-turn (the frame fills everything below it — FRAME-SIZE-1). It grows only for the rare two-line

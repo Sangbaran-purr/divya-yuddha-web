@@ -759,6 +759,7 @@
     var x = String(t == null ? "" : t);
     if (/referee could not sign/i.test(x)) return RESULT_UNCONFIRMED;
     if (/referee cannot read the chain/i.test(x)) return "The table server couldn't check the chain - try again in a moment.";
+    if (/seated in a live match/i.test(x)) return WO_FINISH_FIRST;   // HALL-WALKOVER-1 (R9) — the server's backstop, in the Hall's words
     return x;
   }
   function ceremonyMsg(e) {
@@ -1170,6 +1171,35 @@
   var DRAW_LINE = "A draw - both stakes return in full once either player collects the refund.";
   function FORFEIT_LINE(total) { return "Your opponent left the table. The pot is yours - collect " + total + " DYC."; }
   var FREE_LINE = "no stakes at this table";
+  //  HALL-WALKOVER-1 (owner rulings R1–R9, 2 Dec 2026) — the 2-minute walkover's words. PROPOSED for the owner's approval
+  //  (LOBBY_DESIGN §11 amendment 2026-12-02); pinned by mp/copyproof.js doc → code. Every number on these screens is the
+  //  SERVER's: the countdown is drawn from its remainingMs (S4) and the result arrives from it — nothing here decides.
+  function WO_COUNTDOWN(t) { return "Opponent disconnected. The win is yours in " + t + "."; }
+  var WO_RETURNED = "You're back - the match goes on.";
+  function WO_ALLOWANCE(n, max, used, total) { return "Away " + n + " of " + max + " times - " + used + " of " + total + " used."; }
+  var WO_WIN = "Your opponent did not come back in time - you win by walkover.";
+  var WO_LOSE = "You were away too long - your opponent wins by walkover.";
+  var WO_LOSE_COUNT = "You left the match more than 3 times - your opponent wins by walkover.";
+  var WO_LOSE_TOTAL = "You were away for 3 minutes in total - your opponent wins by walkover.";
+  var WO_DRAW = "Both players were away too long - the match is a draw.";
+  var WO_RESTART = "The match was cut short by a server restart - it is a draw.";
+  function WO_PAYING_WIN(total) { return "The pot is yours - " + total + " DYC. Nothing to press: it reaches your wallet in about 2 minutes."; }
+  var WO_PAYING_DRAW = "Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in about 2 minutes.";
+  function WO_PAID_WIN(total) { return "Paid - " + total + " DYC is in your wallet."; }
+  var WO_PAID_DRAW = "Refunded - both stakes are back in full.";
+  var WO_EXPIRED = "You were away too long. The result will show here as soon as it is decided.";
+  var WO_SEAT_MOVED = "Your match moved to your other window.";
+  var WO_RETURN_BTN = "Return to your match";
+  var WO_FINISH_FIRST = "Finish your match first - return to it above.";
+  // the keeper's fallback: still unpaid this long after the slip arrived, the player may collect it themselves (today's button)
+  var WO_KEEPER_FALLBACK_MS = 10 * 60 * 1000;
+  function mmss(ms) { var s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
+  function seatOf(o) { var sl = settlementView; if (sl && sl.matchId && o.matchId && String(sl.matchId) === String(o.matchId) && sl.winnerSeat != null) return sl.youWon ? sl.winnerSeat : 1 - sl.winnerSeat; return null; }
+  function woOutcomeLine(o, seat) {
+    if (o.draw || o.winner == null) return o.why === "restart" ? WO_RESTART : WO_DRAW;
+    if (o.winner === seat) return WO_WIN;
+    return o.why === "absences" ? WO_LOSE_COUNT : (o.why === "away-total" ? WO_LOSE_TOTAL : WO_LOSE);
+  }
   //  S-HALL-FREE-1 — the refusal when the engine cannot be vouched for. Ordinary copy, not §11: it makes no
   //  money claim (a free table has no stake), so it does not join the ruled block.
   var ENGINE_REFUSED = "this table needs the game engine, which could not be loaded - reload and try again";
@@ -1338,7 +1368,12 @@
   function statusStrip(v) {
     var h = "";
     if (v.reconnecting) h += '<div class="hall-mstatus warn">connection dropped - reconnecting to resume your match…</div>';
-    if (v.vanish) h += '<div class="hall-mstatus warn">opponent reconnecting… <b id="hall-vanishcd">…</b></div>';
+    if (v.vanish && v.vanish.walkover) h += '<div class="hall-mstatus warn hall-walkover-cd" role="status">' + WO_COUNTDOWN('<b id="hall-vanishcd">' + mmss(v.vanish.localDeadline - Date.now()) + '</b>') + '</div>';   // HALL-WALKOVER-1 (R1)
+    else if (v.vanish) h += '<div class="hall-mstatus warn">opponent reconnecting… <b id="hall-vanishcd">…</b></div>';   // an older server: its own words
+    if (v.selfReturn && v.selfReturn.matchId === v.matchId && Date.now() - v.selfReturn.at < 12000 && !v.outcome) {
+      var sr = v.selfReturn;
+      h += '<div class="hall-mstatus hall-walkover-back" role="status">' + WO_RETURNED + ' <span class="state-line">' + WO_ALLOWANCE(sr.absences, sr.absenceMax, mmss(sr.awayMs), mmss(sr.awayTotalMs)) + '</span></div>';
+    }
     if (v.clock && v.phase && v.phase !== "over" && !v.vanish) {
       var label = v.clock.kind === "mulligan" ? "mulligan clock" : (v.clock.seat === v.seat ? "your move" : "opponent's move");
       h += '<div class="hall-mclock"><span class="state-line">' + label + ':</span> <b id="hall-clockcd">…</b>s</div>';
@@ -1386,6 +1421,16 @@
     var ss = settleStateFor(s.escrowMatchId);   // S-HALL-SLIP-LIST-1 — THIS row's state, never the page's
     var settled = ss && ss.settled, casting = ss && ss.casting, castErr = ss && ss.error;
     var line, showCast = false, after = "";
+    // HALL-WALKOVER-1 (R6/R7) — a walkover or an absence/restart DRAW is paid by the keeper 2 min after signing: no button,
+    //   "paying…" until the escrow reads SETTLED, then "paid". Still unpaid after WO_KEEPER_FALLBACK_MS (a keeper that is
+    //   down), today's collect/refund button comes back so the player is never stuck.
+    if (s.keeperPays && (s.result === 2 || s.youWon)) {
+      watchKeeper(s.escrowMatchId);
+      var fallback = !settled && Date.now() - (s.at || 0) > WO_KEEPER_FALLBACK_MS;
+      if (settled) line = s.result === 2 ? WO_PAID_DRAW : WO_PAID_WIN(dycOf(total));
+      else if (!fallback) line = s.result === 2 ? WO_PAYING_DRAW : WO_PAYING_WIN(dycOf(total));
+      if (settled || !fallback) return '<div class="hall-settle hall-walkover-pay' + (settled ? " paid" : "") + '"><div class="hall-settle-line">' + line + '</div></div>';
+    }
     if (settled) {
       line = (s.result === 2) ? DRAW_LINE : (s.youWon ? WON_SETTLED(dycOf(total)) : "This match is settled.");
     } else if (s.result === 2) { line = DRAW_LINE; showCast = true; after = DRAW_NOW; }
@@ -1400,6 +1445,7 @@
 
 
   function outcomeLine(v) {
+    if (v.outcome.kind === "result" && v.outcome.walkover) return woOutcomeLine(v.outcome, v.seat);   // HALL-WALKOVER-1
     return v.outcome.kind === "result"
       ? (v.outcome.winner == null ? "the match is a draw" : (v.outcome.winner === v.seat ? "you win the match" : "you lose the match")) + " - rounds " + v.outcome.roundWins.join("-")
       : "match abandoned - " + v.outcome.reason;
@@ -1466,6 +1512,19 @@
   }
   function renderCurrent() { if (matchView) renderMatchScreen(); else render(); } // the settle strip lives in the match OR the lobby (resume)
   // mark matchclient's persisted slip settled so resumeSettlement won't re-surface it on the next reload (the strip still shows this session).
+  // HALL-WALKOVER-1 — WHILE THE KEEPER PAYS. One read of the escrow every 15 s for a pot the keeper is paying (no wallet, no
+  //   signature): SETTLED → the strip says paid, the record is marked settled (the lobby list drops it). Read-only.
+  var keeperWatch = {};
+  function watchKeeper(eid) {
+    eid = String(eid); if (keeperWatch[eid] || !escrowAddr()) return;
+    keeperWatch[eid] = setInterval(function () {
+      loadEthers().then(function (ethers) { return new ethers.Contract(escrowAddr(), ESC_ABI, readProvider(ethers)).matches(BigInt(eid)); }).then(function (mm) {
+        if (Number(mm.state) !== 3) return;
+        clearInterval(keeperWatch[eid]); keeperWatch[eid] = true;
+        settleState[eid] = { settled: true, terminalState: 3, byKeeper: true }; markSlipSettled(eid); readLiquidAgain(); renderCurrent();
+      }, function () {});
+    }, 15000);
+  }
   function markSlipSettled(eid) { try { var k = "dy_mp_slip_" + eid; var s = JSON.parse(window.localStorage.getItem(k) || "null"); if (s) { s.settled = true; window.localStorage.setItem(k, JSON.stringify(s)); } } catch (e) {} }
   function wireMatchScreen(v) {
     Array.prototype.forEach.call(document.querySelectorAll(".hall-mull"), function (b) { b.onclick = function () { var i = b.getAttribute("data-i"); if (mullPick[i]) { delete mullPick[i]; b.classList.remove("on"); } else { mullPick[i] = 1; b.classList.add("on"); } }; });
@@ -1767,7 +1826,10 @@
       else cc.classList.toggle("warn", warn);
     }
     var vc = $("hall-vanishcd");
-    if (vc && lastView.vanish) { vc.textContent = Math.max(0, Math.ceil((lastView.vanish.deadline - Date.now()) / 1000)) + "s left to reconnect"; }
+    if (vc && lastView.vanish && lastView.vanish.walkover) { vc.textContent = mmss(lastView.vanish.localDeadline - Date.now()); }   // display only (S4)
+    else if (vc && lastView.vanish) { vc.textContent = Math.max(0, Math.ceil((lastView.vanish.deadline - Date.now()) / 1000)) + "s left to reconnect"; }
+    var back = document.querySelector(".hall-walkover-back");
+    if (back && lastView.selfReturn && Date.now() - lastView.selfReturn.at >= 12000) back.parentNode.removeChild(back);
   }
 
   // ── RENDER ───────────────────────────────────────────────────────────────
@@ -1797,7 +1859,16 @@
     //   the arena, the doors, the plaques and the covenant all stand; emptyRoom() suppresses its own truth line
     //   while this one is up, so the two never coexist.
     var engineLine = engineNote ? '<div class="hall-empty-line state-line warn hall-engine-note">' + engineNote + '</div>' : "";
-    var seatedLine = seatedElsewhere ? '<div class="hall-empty-line state-line hall-seated-elsewhere">' + SEATED_ELSEWHERE_LINE + '</div>' : "";
+    // HALL-WALKOVER-1 (R9) — the seated line becomes a BAR with the one act it needs: return to the match (the server moves
+    //   the seat to this window). While it stands, no other table can be opened or joined (the doors are shut).
+    var seatedLine = seatedElsewhere ? '<div class="hall-empty-line state-line hall-seated-elsewhere hall-return-bar">' + SEATED_ELSEWHERE_LINE +
+      ' <button class="hall-act hall-return" data-act="return-match">' + WO_RETURN_BTN + '</button></div>' : "";
+    var lv = lastView || {};
+    if (!seatedElsewhere && lv.seatMoved) seatedLine += '<div class="hall-empty-line state-line hall-seat-moved">' + WO_SEAT_MOVED + '</div>';
+    if (lv.absenceExpired && !(lv.outcome && lv.outcome.walkover)) seatedLine += '<div class="hall-empty-line state-line warn hall-absence-expired">' + WO_EXPIRED + '</div>';
+    if (lv.screen === "lobby" && lv.outcome && lv.outcome.walkover && lv.outcome.matchId && !dismissedMatch[lv.outcome.matchId]) {
+      seatedLine += '<div class="hall-empty-line state-line hall-walkover-last">' + woOutcomeLine(lv.outcome, lv.outcome.seat != null ? lv.outcome.seat : seatOf(lv.outcome)) + '</div>';
+    }
     root.innerHTML = header() + '<div class="hall-covenant state-line">EVERY SEAT HERE IS HUMAN.</div>' + engineLine + seatedLine + pendingSlip + stakesPanel(false) + rail() + doors() + floor();
     wireHall(); wireStakes();
     // S-HALL-SLIP-LIST-1 — one wiring per row, each closed over ITS OWN slip. data-settle carries the escrow id, so
@@ -1894,9 +1965,11 @@
   }
 
   function doors() {
+    var shut = seatedElsewhere ? " disabled" : "";   // HALL-WALKOVER-1 (R9) — one match at a time
     return '<div class="hall-doors">' +
-      '<button class="hall-door hall-door-open" data-act="open-sheet">OPEN A TABLE</button>' +
-      '<button class="hall-door hall-door-friend" data-act="friend-sheet">FRIEND CHALLENGE</button></div>';
+      '<button class="hall-door hall-door-open" data-act="open-sheet"' + shut + '>OPEN A TABLE</button>' +
+      '<button class="hall-door hall-door-friend" data-act="friend-sheet"' + shut + '>FRIEND CHALLENGE</button></div>' +
+      (seatedElsewhere ? '<p class="state-line hall-finish-first">' + WO_FINISH_FIRST + '</p>' : "");
   }
 
   function floor() {
@@ -2005,6 +2078,8 @@
       b.addEventListener("click", function (e) {
         e.preventDefault();
         var act = b.getAttribute("data-act"), tid = b.getAttribute("data-tid");
+        if (act === "return-match") { if (client && client.returnToMatch) client.returnToMatch(); return; }   // HALL-WALKOVER-1 (R9)
+        if (seatedElsewhere && (act === "open-sheet" || act === "friend-sheet" || act === "seat")) return;      // R9 — seated: no other table
         if (act === "open-sheet") { lastServerError = null; sheet = { kind: "open", ctx: {} }; renderSheet(); }
         else if (act === "friend-sheet") { sheet = { kind: "friend", ctx: {} }; renderSheet(); }
         else if (act === "limit-sheet") { sheet = { kind: "limit", ctx: {} }; renderSheet(); }

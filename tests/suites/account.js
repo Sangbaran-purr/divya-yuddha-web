@@ -35,7 +35,7 @@ async function main() {
     const cfg = { PORT: 0, ALLOW_ORIGIN: "*", DEV_ADDRESS_MODE: true, NONCE_TTL_MS: 300000, TIERS: [0, 10, 50, 200, 1000],
       TIER_STAKES: { 10: S, 50: 50n * DEC, 200: 200n * DEC, 1000: 1000n * DEC }, STAKE_MIN: 10n * DEC, STAKE_MAX: 10000n * DEC,
       MATCH_RPC_URL: RPC, STAKE_ESCROW_ADDRESS: escAddr, DYC_ADDRESS: dycAddr, STAKING_ENABLED: true,
-      DARK_PAGE_ENABLED: false, FRIEND_TABLES_WITHHELD: false, KEEPALIVE_MS: 25000, THINK_MS: 120000, THINK_WARN_MS: 90000, VANISH_MS: 3000 };
+      DARK_PAGE_ENABLED: false, FRIEND_TABLES_WITHHELD: false, KEEPALIVE_MS: 25000, THINK_MS: 120000, THINK_WARN_MS: 90000, ABSENCE_MS: 3000 };
     const logs = []; const srv = makeServer(cfg); const lobby = makeLobby(cfg.TIERS);
     makeHub(srv, cfg, lobby, (m) => logs.push(String(m)), { E: loadGuardedEngine().engine, rng, createRoom, access: require(path.join(MS, "test/accessstub")).HOLDER_STUB,   /* FREE-PLAY-1: the hub fails closed without a gate; every address holds a Torana here */ store: makeMatchStore({ file: "/tmp/acct.jsonl" }), escrow: makeEscrowReader({ rpcUrl: RPC, escrowAddress: escAddr }) });
     return { cfg, srv, lobby, logs };

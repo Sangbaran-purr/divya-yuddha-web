@@ -93,7 +93,7 @@ async function main() {
     const cfg = Object.assign({ PORT: 0, ALLOW_ORIGIN: "*", DEV_ADDRESS_MODE: false, NONCE_TTL_MS: 300000,
       TIERS: [10, 50, 200, 1000], TIER_STAKES: { 10: S, 50: 50n * DEC, 200: 200n * DEC, 1000: 1000n * DEC },
       STAKE_MIN: 10n * DEC, STAKE_MAX: 10000n * DEC, MATCH_RPC_URL: RPC, STAKE_ESCROW_ADDRESS: escAddr,
-      DYC_ADDRESS: dycAddr, STAKING_ENABLED: true, THINK_MS: 25000, THINK_WARN_MS: 20000, VANISH_MS: 90000 }, over || {});
+      DYC_ADDRESS: dycAddr, STAKING_ENABLED: true, THINK_MS: 25000, THINK_WARN_MS: 20000, ABSENCE_MS: 90000 }, over || {});
     const srv = makeServer(cfg);
     const logs = []; s_logs.push(logs);
     makeHub(srv, cfg, makeLobby(cfg.TIERS), (m) => logs.push(String(m)), { E: loadGuardedEngine().engine, rng, createRoom, access: require(path.join(MS, "test/accessstub")).HOLDER_STUB,   /* FREE-PLAY-1: the hub fails closed without a gate; every address holds a Torana here */
@@ -313,8 +313,13 @@ async function main() {
   }
   const NOW_HALL = fs.readFileSync(path.join(H.SITE, "mp/hall.js"), "utf8");
   const fn = (src, name) => { const i = src.indexOf("function " + name + "("); let d = 0; for (let k = src.indexOf("{", i); k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}") { d--; if (!d) return src.slice(i, k + 1); } } return ""; };
-  ok("P4d · the text battle's strip differs from the pre-K5 pin (a296f68) in EXACTLY the two K5 ways: statusStrip is byte-identical, and paintClocks' line lookup lost its .hall-frame-strip scope",
-     fn(HEAD_HALL, "statusStrip") === fn(NOW_HALL, "statusStrip") &&
+  // HALL-WALKOVER-1 (R1) changed statusStrip on purpose (the walkover countdown, the "you're back" line): with exactly those
+  //   lines taken back out it must still be the pin's, byte for byte.
+  const woOut = (f) => f.replace(/    if \(v\.vanish && v\.vanish\.walkover\)[^\n]*\n/, "")
+    .replace("    else if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';   // an older server: its own words", "    if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';")
+    .replace(/    if \(v\.selfReturn[\s\S]*?\n    \}\n/, "");
+  ok("P4d · the text battle's strip differs from the pre-K5 pin (a296f68) in EXACTLY the two K5 ways (+ HALL-WALKOVER-1's lines): statusStrip minus the walkover lines is byte-identical, and paintClocks' line lookup lost its .hall-frame-strip scope",
+     fn(HEAD_HALL, "statusStrip") === woOut(fn(NOW_HALL, "statusStrip")) &&
      HEAD_HALL.indexOf('cc.closest(".hall-frame-strip .hall-mclock")') >= 0 &&
      NOW_HALL.indexOf('cc.closest(".hall-frame-strip .hall-mclock")') < 0 &&
      NOW_HALL.indexOf('cc.closest(".hall-mclock")') >= 0);
@@ -370,7 +375,7 @@ async function main() {
     H.teardown(m6.A); H.teardown(m6.B);
   }
   {
-    const s7 = await boot({ VANISH_MS: 1500 });
+    const s7 = await boot({ ABSENCE_MS: 1500 });
     const m7 = await bronzeMatch(s7.url, p1, p2);
     await H.until(() => (st(m7.A.w).wire || {}).mounted, 30000, "the frames");
     stubFrame(m7.A, "play"); stubFrame(m7.B, null);

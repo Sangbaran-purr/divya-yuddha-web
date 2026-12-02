@@ -128,7 +128,7 @@ ok("the 2026-09-10a amendment note is recorded", /AMENDMENT 2026-09-10a \(S-HALL
 // local flag, and never remembered — the client's assignment is unconditional so the room-end frame clears it.
 ok("it renders ONLY on the server's field, and the Hall never remembers it",
    /seatedElsewhere = \(v && v\.seatedElsewhere\) \|\| null;/.test(HALL) &&
-   /seatedElsewhere \? '<div class="hall-empty-line state-line hall-seated-elsewhere">' \+ SEATED_ELSEWHERE_LINE/.test(HALL));
+   /seatedElsewhere \? '<div class="hall-empty-line state-line hall-seated-elsewhere[^"]*">' \+ SEATED_ELSEWHERE_LINE/.test(HALL));   // HALL-WALKOVER-1 (R9): the line now heads the Return bar (an added class)
 
 console.log("\n── the unsettled-pots header ruled 2026-09-10b ──");
 ok("enumerated in the section 11 copy block", /unsettled-pots\s+header \(amended 2026-09-10b\)/.test(norm(DOC)));
@@ -393,6 +393,35 @@ console.log("\n── SITE-AUDIT-1 · the false statements stay gone (every play
   const DASH_HTML = visible("dashboard.html");
   ok("SA4 · the dashboard's Buy DYC link goes to the Buy panel (the presale is open — never 'Coming soon')",
      /<a href="#buy-panel"><svg[^>]*>[\s\S]*?<\/svg>Buy DYC<\/a>/.test(DASH_HTML) && !/data-soon[^>]*>[\s\S]{0,400}?Buy DYC/.test(DASH_HTML));
+}
+
+// ═══ HALL-WALKOVER-1 (LOBBY_DESIGN amendment 2026-12-02) — the walkover's words, doc → mp/hall.js ═══
+{
+  console.log("\n── HALL-WALKOVER-1 · the walkover's words (LOBBY_DESIGN amendment 2026-12-02 → hall.js) ──");
+  const WO_DOC = (DOC.split("## AMENDMENT 2026-12-02 (HALL-WALKOVER-1)")[1] || "");
+  const MCSRC = fs.readFileSync(path.resolve(__dirname, "matchclient.js"), "utf8");
+  const inDoc = (line) => WO_DOC.split("\n").some((l) => l.replace(/^- /, "").trim() === line);
+  ok("WO0 · the amendment is recorded", WO_DOC.length > 0);
+  // fixed lines: verbatim in the doc and carried verbatim (a JSON string literal) by hall.js
+  for (const [tag, line] of [["WO1 returned", "You're back - the match goes on."], ["WO2 win", "Your opponent did not come back in time - you win by walkover."],
+    ["WO3 lose", "You were away too long - your opponent wins by walkover."], ["WO4 lose count", "You left the match more than 3 times - your opponent wins by walkover."],
+    ["WO5 lose total", "You were away for 3 minutes in total - your opponent wins by walkover."], ["WO6 draw", "Both players were away too long - the match is a draw."],
+    ["WO7 restart", "The match was cut short by a server restart - it is a draw."], ["WO8 paying draw", "Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in about 2 minutes."],
+    ["WO9 paid draw", "Refunded - both stakes are back in full."], ["WO10 return", "Return to your match"], ["WO11 finish", "Finish your match first - return to it above."],
+    ["WO12 moved", "Your match moved to your other window."], ["WO13 expired", "You were away too long. The result will show here as soon as it is decided."]]) {
+    ok(tag + " — in the amendment", inDoc(line), line);
+    ok(tag + " — carried verbatim by hall.js", HALL.indexOf(JSON.stringify(line)) >= 0, line);
+  }
+  // slotted lines: the doc's [slot] form, and the function that fills it
+  ok("WO14 countdown — doc \"Opponent disconnected. The win is yours in [1:58].\" ↔ hall.js WO_COUNTDOWN",
+     inDoc("Opponent disconnected. The win is yours in [1:58].") && HALL.indexOf('function WO_COUNTDOWN(t) { return "Opponent disconnected. The win is yours in " + t + "."; }') >= 0);
+  ok("WO15 allowance — doc \"Away [1] of [3] times - [0:42] of [3:00] used.\" ↔ hall.js WO_ALLOWANCE",
+     inDoc("Away [1] of [3] times - [0:42] of [3:00] used.") && HALL.indexOf('function WO_ALLOWANCE(n, max, used, total) { return "Away " + n + " of " + max + " times - " + used + " of " + total + " used."; }') >= 0);
+  ok("WO16 paying win — doc ↔ hall.js WO_PAYING_WIN",
+     inDoc("The pot is yours - [95] DYC. Nothing to press: it reaches your wallet in about 2 minutes.") && HALL.indexOf('function WO_PAYING_WIN(total) { return "The pot is yours - " + total + " DYC. Nothing to press: it reaches your wallet in about 2 minutes."; }') >= 0);
+  ok("WO17 paid win — doc ↔ hall.js WO_PAID_WIN", inDoc("Paid - [95] DYC is in your wallet.") && HALL.indexOf('function WO_PAID_WIN(total) { return "Paid - " + total + " DYC is in your wallet."; }') >= 0);
+  ok("WO18 · S4 — the countdown is drawn from the server's remainingMs (matchclient), never decided by the Hall",
+     MCSRC.indexOf("localDeadline: m.remainingMs != null ? Date.now() + Number(m.remainingMs) : m.deadline") >= 0 && /mmss\(lastView\.vanish\.localDeadline - Date\.now\(\)\)/.test(HALL) && !/localDeadline[^\n]*(outcome|winner)\s*=/.test(HALL + MCSRC));
 }
 
 // ═══ SITE-AUDIT-1 batch 2 (LOBBY_DESIGN amendment 2026-10-11) — the Hall's plain words, structurally ═══

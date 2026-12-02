@@ -197,13 +197,14 @@ async function main() {
     mo.observe(A.w.document.getElementById("hall-root"), { childList: true, subtree: true, characterData: true });
     const aRecBefore = FA.rec.length;
     B.net.sever();
-    await H.until(() => seen.some((t) => t.indexOf("opponent reconnecting…") >= 0), 10000, "the vanish line on A's strip");
-    await H.until(() => { const t = A.w.document.getElementById("hall-root").textContent; return t.indexOf("opponent reconnecting") < 0 && /mulligan clock:|your move:|opponent's move:/.test(t); }, 15000, "the vanish line clears and the clock resumes");
+    // HALL-WALKOVER-1 (R1): the vanish line is now the walkover countdown — "Opponent disconnected. The win is yours in m:ss."
+    await H.until(() => seen.some((t) => t.indexOf("Opponent disconnected. The win is yours in") >= 0), 10000, "the walkover countdown on A's strip");
+    await H.until(() => { const t = A.w.document.getElementById("hall-root").textContent; return t.indexOf("Opponent disconnected") < 0 && /mulligan clock:|your move:|opponent's move:/.test(t); }, 15000, "the countdown clears and the clock resumes");
     mo.disconnect();
-    ok("F42 · a REAL vanish: \"opponent reconnecting…\" rose in A's strip above the frame, with its countdown, while B's socket was gone",
-       seen.some((t) => /opponent reconnecting… \d+s left to reconnect/.test(t)), seen.filter((t) => t.indexOf("reconnecting") >= 0).slice(0, 2).join(" | "));
-    ok("F43 · the return: the vanish line CLEARS and the clock resumes — no new line (C2)",
-       A.w.document.getElementById("hall-root").textContent.indexOf("opponent reconnecting") < 0 && !!A.w.document.querySelector(".hall-frame-strip .hall-mclock"));
+    ok("F42 · a REAL vanish: \"Opponent disconnected. The win is yours in m:ss.\" rose in A's strip above the frame (HALL-WALKOVER-1 R1), while B's socket was gone",
+       seen.some((t) => /Opponent disconnected\. The win is yours in \d:\d\d\./.test(t)), seen.filter((t) => t.indexOf("disconnected") >= 0).slice(0, 2).join(" | "));
+    ok("F43 · the return: the countdown CLEARS and the clock resumes — no new line (C2)",
+       A.w.document.getElementById("hall-root").textContent.indexOf("Opponent disconnected") < 0 && !!A.w.document.querySelector(".hall-frame-strip .hall-mclock"));
     ok("F44 · A's frame was told NOTHING through the vanish and the return (the reserved words stay unsent)", FA.rec.length === aRecBefore, FA.rec.slice(aRecBefore).map((r) => r.m.type).join(","));
     await H.until(() => (st(B.w).wire || {}).started && (FB.sent("wire:start").length >= 2), 10000, "B's frame re-dealt on its return");
 
@@ -268,7 +269,7 @@ async function main() {
   // dyhall::clockShowMs stands in for §8b's 30s so the "shown from N left" edge is reachable in seconds.
   console.log("\n── the strips: the clock by §8b, and an abandonment ──");
   {
-    const s4 = await server({ THINK_MS: 12000, THINK_WARN_MS: 6000, VANISH_MS: 2500 });
+    const s4 = await server({ THINK_MS: 12000, THINK_WARN_MS: 6000, ABSENCE_MS: 2500 });
     const { A, B } = await twoHalls(s4.url, { ls: { "dyhall::clockShowMs": "9000" } });
     const t = await openFree(A, B);
     B.w.document.querySelector('[data-act="seat"][data-tid="' + t.id + '"]').click(); await H.sleep(250);
@@ -288,16 +289,16 @@ async function main() {
        wasHidden && hiddenAt > 9 && shownAt <= 9 && shownNotWarn);
     ok("F47 · §8b: AMBER at the server's warn (" + warnAt + "s left of a 12s turn, warn at 6) — the class on the LINE, where .hall-mclock.warn reaches it",
        warnAt <= 6 && L().classList.contains("warn") && !L().querySelector("#hall-clockcd").classList.contains("warn"));
-    // the REAL abandonment: B's socket dies and cannot come back; the grace runs out; the server says {abandoned}
+    // the REAL absence: B's socket dies and cannot come back; the clock runs out; HALL-WALKOVER-1 (R4/R8): A wins by walkover
     B.net.block(); B.net.sever();
-    await H.until(() => (st(A.w).matchView || {}).over, 15000, "the abandonment");
+    await H.until(() => (st(A.w).matchView || {}).over, 15000, "the walkover");
     await H.sleep(300);
     const strip = A.w.document.querySelector(".hall-free-result"), spans = strip ? strip.querySelectorAll(".hall-settle-line > span") : [];
-    ok("F48 · a REAL abandonment lands in the FREE RESULT strip above the frame: \"match abandoned - opponent did not return\" + the free line",
-       !!strip && spans.length === 2 && spans[0].textContent === "match abandoned - opponent did not return" && spans[1].textContent === FREE_LINE, strip && strip.textContent);
-    const wr = FA.sent("wire:result");
-    ok("F49 · and the frame is told as ruled (WIRE-1 R2): wire:result { winner: null, roundWins, forfeit: true }, once",
-       wr.length === 1 && wr[0].m.winner === null && wr[0].m.forfeit === true && Array.isArray(wr[0].m.roundWins), JSON.stringify(wr[0] && wr[0].m));
+    ok("F48 · a REAL absence lands in the FREE RESULT strip above the frame as A's WIN: \"Your opponent did not come back in time - you win by walkover.\" + the free line",
+       !!strip && spans.length === 2 && spans[0].textContent === "Your opponent did not come back in time - you win by walkover." && spans[1].textContent === FREE_LINE, strip && strip.textContent);
+    const wr = FA.sent("wire:result"), aSeat = (st(A.w).matchView || {}).seat;
+    ok("F49 · and the frame is told as ruled (WIRE-1 R2): wire:result { winner: A's seat, roundWins, forfeit: true }, once — a free walkover is a win (R8)",
+       wr.length === 1 && wr[0].m.winner === aSeat && wr[0].m.forfeit === true && Array.isArray(wr[0].m.roundWins), JSON.stringify(wr[0] && wr[0].m));
     A.w.document.querySelector(".hall-free-result [data-leave]").click(); await H.sleep(200);
     ok("F50 · the leave law from the strip's own door: out of the match, the frame unmounted", st(A.w).matchView == null && st(A.w).wire == null);
     H.teardown(A); H.teardown(B);
@@ -310,8 +311,13 @@ async function main() {
     const pre = execFileSync("git", ["show", PRE_STRIPS + ":mp/hall.js"], { cwd: H.SITE, maxBuffer: 8 << 20 }).toString();
     const now = fs.readFileSync(path.join(H.SITE, "mp/hall.js"), "utf8");
     if (fnOf(pre, "statusStrip") == null) { console.log("  ✖ the pin " + PRE_STRIPS + " has no statusStrip"); process.exit(1); }
-    ok("F51 · the staked text battle's strip is BYTE-IDENTICAL: statusStrip unchanged since " + PRE_STRIPS + ", the staked beat still \"the stakes are locked - dealing…\"",
-       fnOf(pre, "statusStrip") === fnOf(now, "statusStrip") && now.indexOf('v.redacted ? "the stakes are locked - dealing…" : "dealing…"') >= 0 &&
+    // HALL-WALKOVER-1 (R1) changed statusStrip on purpose — the walkover countdown and the "you're back" line. Take exactly
+    //   those lines back out and the rest must still be the pin's, byte for byte.
+    const woOut = (f) => f.replace(/    if \(v\.vanish && v\.vanish\.walkover\)[^\n]*\n/, "")
+      .replace("    else if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';   // an older server: its own words", "    if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';")
+      .replace(/    if \(v\.selfReturn[\s\S]*?\n    \}\n/, "");
+    ok("F51 · the staked text battle's strip is the pin's apart from HALL-WALKOVER-1's lines: statusStrip minus the walkover countdown and the \"you're back\" line equals " + PRE_STRIPS + "'s byte for byte; the staked beat still \"the stakes are locked - dealing…\"",
+       fnOf(pre, "statusStrip") === woOut(fnOf(now, "statusStrip")) && fnOf(pre, "statusStrip") !== fnOf(now, "statusStrip") && now.indexOf('v.redacted ? "the stakes are locked - dealing…" : "dealing…"') >= 0 &&
        /else cc\.classList\.toggle\("warn", warn\);/.test(now));
   }
 
