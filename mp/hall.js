@@ -1183,8 +1183,8 @@
   var WO_LOSE_TOTAL = "You were away for 3 minutes in total - your opponent wins by walkover.";
   var WO_DRAW = "Both players were away too long - the match is a draw.";
   var WO_RESTART = "The match was cut short by a server restart - it is a draw.";
-  function WO_PAYING_WIN(total) { return "The pot is yours - " + total + " DYC. Nothing to press: it reaches your wallet in about 2 minutes."; }
-  var WO_PAYING_DRAW = "Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in about 2 minutes.";
+  function WO_PAYING_WIN(total) { return "The pot is yours - " + total + " DYC. Nothing to press: it reaches your wallet in 2 to 3 minutes."; }
+  var WO_PAYING_DRAW = "Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in 2 to 3 minutes.";
   function WO_PAID_WIN(total) { return "Paid - " + total + " DYC is in your wallet."; }
   var WO_PAID_DRAW = "Refunded - both stakes are back in full.";
   var WO_EXPIRED = "You were away too long. The result will show here as soon as it is decided.";

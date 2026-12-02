@@ -616,8 +616,11 @@ name promised more.
 
 ## AMENDMENT 2026-12-02 (HALL-WALKOVER-1) - THE 2-MINUTE WALKOVER
 =====================================================
-Owner rulings R1-R9 (2 Dec 2026). PROPOSED WORDING - for the owner's
-approval; built as below and pinned by mp/copyproof.js (doc -> mp/hall.js).
+Owner rulings R1-R9 (2 Dec 2026). WORDING APPROVED by the owner (2 Dec 2026,
+HALL-WALKOVER-1b), with the two "paying" lines changed from "in about 2
+minutes" to "in 2 to 3 minutes" (the keeper runs every 60 s and casts on the
+first cycle at or after 2 minutes from signing); the 10-minute fallback button is
+approved too. Pinned by mp/copyproof.js (doc -> mp/hall.js).
 Every number on these screens is the MATCH SERVER's: the countdown is drawn
 from the server's remaining time (display only), and every result comes from
 the server. Phone portrait first; the lines sit in the battle's status strip
@@ -642,8 +645,8 @@ THE RESULT - both away, or a server restart (R4/R7):
 
 WHILE THE KEEPER PAYS (R6/R7) - no button; the strip reads the escrow every
 15 seconds and turns to "paid" when it is settled:
-- The pot is yours - [95] DYC. Nothing to press: it reaches your wallet in about 2 minutes.
-- Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in about 2 minutes.
+- The pot is yours - [95] DYC. Nothing to press: it reaches your wallet in 2 to 3 minutes.
+- Both stakes come back in full, with no fee. Nothing to press: the refunds reach both wallets in 2 to 3 minutes.
 - Paid - [95] DYC is in your wallet.
 - Refunded - both stakes are back in full.
 A loser of a staked walkover keeps today's line ("You lost this match - the

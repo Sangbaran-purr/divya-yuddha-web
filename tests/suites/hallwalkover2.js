@@ -30,7 +30,7 @@ const WATCHDOG = setTimeout(() => { console.log("  ✖ WATCHDOG: stalled at [" +
 
 const WO_WIN = "Your opponent did not come back in time - you win by walkover.";
 const WO_LOSE = "You were away too long - your opponent wins by walkover.";
-const payingWin = "The pot is yours - 19 DYC. Nothing to press: it reaches your wallet in about 2 minutes.";
+const payingWin = "The pot is yours - 19 DYC. Nothing to press: it reaches your wallet in 2 to 3 minutes.";
 const paidWin = "Paid - 19 DYC is in your wallet.";
 
 async function main() {

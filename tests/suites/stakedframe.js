@@ -313,13 +313,12 @@ async function main() {
   }
   const NOW_HALL = fs.readFileSync(path.join(H.SITE, "mp/hall.js"), "utf8");
   const fn = (src, name) => { const i = src.indexOf("function " + name + "("); let d = 0; for (let k = src.indexOf("{", i); k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}") { d--; if (!d) return src.slice(i, k + 1); } } return ""; };
-  // HALL-WALKOVER-1 (R1) changed statusStrip on purpose (the walkover countdown, the "you're back" line): with exactly those
-  //   lines taken back out it must still be the pin's, byte for byte.
-  const woOut = (f) => f.replace(/    if \(v\.vanish && v\.vanish\.walkover\)[^\n]*\n/, "")
-    .replace("    else if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';   // an older server: its own words", "    if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';")
-    .replace(/    if \(v\.selfReturn[\s\S]*?\n    \}\n/, "");
-  ok("P4d · the text battle's strip differs from the pre-K5 pin (a296f68) in EXACTLY the two K5 ways (+ HALL-WALKOVER-1's lines): statusStrip minus the walkover lines is byte-identical, and paintClocks' line lookup lost its .hall-frame-strip scope",
-     fn(HEAD_HALL, "statusStrip") === woOut(fn(NOW_HALL, "statusStrip")) &&
+  // HALL-WALKOVER-1b — THE NEW BASELINE, exact: statusStrip is pinned to its own fingerprint (HALL-WALKOVER-1 changed it on
+  //   purpose); the two K5 ways are pinned as before.
+  const STRIP_SHA = "d604f8e3a538285365a57c9b790c3abbf457b2c34e205ab4516cb3480614035c";
+  const stripSha = require("crypto").createHash("sha256").update(fn(NOW_HALL, "statusStrip")).digest("hex");
+  ok("P4d · the text battle's strip: statusStrip is EXACTLY the HALL-WALKOVER-1 baseline (sha256 " + STRIP_SHA.slice(0, 12) + "…), and paintClocks' line lookup lost its .hall-frame-strip scope (the K5 way, pinned against a296f68)",
+     stripSha === STRIP_SHA &&
      HEAD_HALL.indexOf('cc.closest(".hall-frame-strip .hall-mclock")') >= 0 &&
      NOW_HALL.indexOf('cc.closest(".hall-frame-strip .hall-mclock")') < 0 &&
      NOW_HALL.indexOf('cc.closest(".hall-mclock")') >= 0);

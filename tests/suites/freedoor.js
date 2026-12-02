@@ -311,13 +311,12 @@ async function main() {
     const pre = execFileSync("git", ["show", PRE_STRIPS + ":mp/hall.js"], { cwd: H.SITE, maxBuffer: 8 << 20 }).toString();
     const now = fs.readFileSync(path.join(H.SITE, "mp/hall.js"), "utf8");
     if (fnOf(pre, "statusStrip") == null) { console.log("  ✖ the pin " + PRE_STRIPS + " has no statusStrip"); process.exit(1); }
-    // HALL-WALKOVER-1 (R1) changed statusStrip on purpose — the walkover countdown and the "you're back" line. Take exactly
-    //   those lines back out and the rest must still be the pin's, byte for byte.
-    const woOut = (f) => f.replace(/    if \(v\.vanish && v\.vanish\.walkover\)[^\n]*\n/, "")
-      .replace("    else if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';   // an older server: its own words", "    if (v.vanish) h += '<div class=\"hall-mstatus warn\">opponent reconnecting… <b id=\"hall-vanishcd\">…</b></div>';")
-      .replace(/    if \(v\.selfReturn[\s\S]*?\n    \}\n/, "");
-    ok("F51 · the staked text battle's strip is the pin's apart from HALL-WALKOVER-1's lines: statusStrip minus the walkover countdown and the \"you're back\" line equals " + PRE_STRIPS + "'s byte for byte; the staked beat still \"the stakes are locked - dealing…\"",
-       fnOf(pre, "statusStrip") === woOut(fnOf(now, "statusStrip")) && fnOf(pre, "statusStrip") !== fnOf(now, "statusStrip") && now.indexOf('v.redacted ? "the stakes are locked - dealing…" : "dealing…"') >= 0 &&
+    // HALL-WALKOVER-1b — THE NEW BASELINE, exact: HALL-WALKOVER-1 (R1) changed statusStrip on purpose (the walkover countdown,
+    //   the "you're back" line), so the strip is pinned to ITS OWN fingerprint — any other change to it turns this red.
+    const STRIP_SHA = "d604f8e3a538285365a57c9b790c3abbf457b2c34e205ab4516cb3480614035c";
+    const stripSha = require("crypto").createHash("sha256").update(fnOf(now, "statusStrip") || "").digest("hex");
+    ok("F51 · the text battle's status strip is EXACTLY the HALL-WALKOVER-1 baseline (sha256 " + STRIP_SHA.slice(0, 12) + "…, its own fingerprint), and it did change from " + PRE_STRIPS + "; the staked beat still \"the stakes are locked - dealing…\"",
+       stripSha === STRIP_SHA && fnOf(pre, "statusStrip") !== fnOf(now, "statusStrip") && now.indexOf('v.redacted ? "the stakes are locked - dealing…" : "dealing…"') >= 0 &&
        /else cc\.classList\.toggle\("warn", warn\);/.test(now));
   }
 

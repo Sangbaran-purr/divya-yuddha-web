@@ -10,7 +10,12 @@
 // runner holds no timers of its own and calls no process.exit on the happy road: it must drain and exit by itself,
 // the KEEPALIVE-1 no-leak law applied to the guard (see tests/README.md).
 const { spawn, spawnSync } = require("child_process");
-const path = require("path"), fs = require("fs"), net = require("net");
+const path = require("path"), fs = require("fs"), net = require("net"), os = require("os");
+// HALL-WALKOVER-1b (fix 6) — A FAILED SUITE LEAVES ITS EVIDENCE. Each chain suite's anvil writes its own log (a temp file);
+// a suite that fails or is capped gets a folder under DY_FAIL_DIR (default ~/Projects/dy-gate-failures, outside every repo)
+// holding the suite's FULL output and that anvil log, named <date-time>-<suite>; the red line prints the folder. A green
+// suite's temp log is deleted. Nothing else about the gate changes.
+const FAIL_DIR = process.env.DY_FAIL_DIR || path.join(os.homedir(), "Projects", "dy-gate-failures");
 const H = require("./lib.js");
 
 const ARGS = process.argv.slice(2);
@@ -70,6 +75,7 @@ const SUITES = [
   { name: "halllimit",     file: path.join(__dirname, "suites", "halllimit.js"), chain: true, expect: 8 },
   { name: "siteaudit",     file: path.join(__dirname, "suites", "siteaudit.js"), chain: false, expect: 48 },   // VEST-100-1 ruling 5a: +5 (MK1–MK5 the Mint locker sentence) · phase 2 part 2: +9 (MK6–MK14 the Mint in three states, Station III, the two-card row)
   { name: "hallwalkover",  file: path.join(__dirname, "suites", "hallwalkover.js"), chain: true, expect: 24, capMs: 600000 },
+  { name: "hallold",       file: path.join(__dirname, "suites", "hallold.js"), chain: true, expect: 5, capMs: 400000 },   // HALL-WALKOVER-1b (fix 3): the new Hall on the OLD server (web3 5c5a8bf's own wshub.js) — old words, today's collect button, no crash
   { name: "hallwalkover2", file: path.join(__dirname, "suites", "hallwalkover2.js"), chain: true, expect: 13, capMs: 700000 },   // HALL-WALKOVER-1: the receiving-client proof in TWO real browsers (headless Chrome), staked + free + the #35 reload; DY_HW_SHOTS=<dir> writes the pictures   // HALL-WALKOVER-1 (owner rulings R1–R9, 2 Dec 2026): the Hall's walkover screens on two real Hall pages + the real hub, escrow and keeper
   { name: "phonewidth",    file: path.join(__dirname, "suites", "phonewidth.js"), chain: false, expect: 9, capMs: 300000 },   // PHONE-WIDTH-1 (2026-12-02): the dashboard is as wide as the phone (real headless Chrome; 360/390/430 = the screen, the feed scrolls in its wrapper, the confirm centred, desktop unchanged, B1 the fix removed)
   { name: "linkhome",      file: path.join(__dirname, "suites", "linkhome.js"), chain: false, expect: 11 },
@@ -191,11 +197,14 @@ function countOf(out) {
   let total = 0, red = 0;
   const t0 = Date.now();
   for (const suite of picked) {
-    let anvil = null, rpc = null;
+    let anvil = null, rpc = null, anvilLog = null;
     if (suite.chain) {
       // a FRESH chain per suite: independence at ~110ms, so one suite can never colour another
       const port = await freePort();
-      anvil = spawn("anvil", ["--silent", "--port", String(port)], { stdio: "ignore", detached: false });
+      anvilLog = path.join(os.tmpdir(), "dy-gate-anvil-" + process.pid + "-" + suite.name + ".log");
+      const fd = fs.openSync(anvilLog, "w");
+      anvil = spawn("anvil", ["--port", String(port)], { stdio: ["ignore", fd, fd], detached: false });   // its log, not --silent (fix 6)
+      fs.closeSync(fd);
       try { await waitFor(function () { return anvilUp(port); }, 15000); }
       catch (e) { console.log("  ✖ " + suite.name.padEnd(14) + " anvil did not come up on " + port); red++; try { anvil.kill(); } catch (_) {} continue; }
       rpc = "http://127.0.0.1:" + port;
@@ -214,7 +223,16 @@ function countOf(out) {
       console.log("  ✖ " + suite.name.padEnd(14) + (r.capped ? " CAPPED (killed at " + (SUITE_CAP_MS / 1000) + "s)   " : " FAILED (exit " + r.code + ")   ") + secs + "s");
       r.out.split("\n").filter(function (l) { return /✖|Error|FAILURES|REFUS/.test(l); }).slice(0, 6)
         .forEach(function (l) { console.log("      " + l.trim()); });
+      try {   // fix 6 — keep the evidence
+        const d = new Date(), pad = function (x) { return String(x).padStart(2, "0"); };
+        const dir = path.join(FAIL_DIR, d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + "-" + suite.name);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "output.txt"), r.out);
+        if (anvilLog && fs.existsSync(anvilLog)) fs.copyFileSync(anvilLog, path.join(dir, "anvil.log"));
+        console.log("      the full output" + (anvilLog ? " and its anvil log are" : " is") + " kept in " + dir);
+      } catch (e) { console.log("      (the evidence could not be kept: " + e.message + ")"); }
     }
+    if (anvilLog) { try { fs.unlinkSync(anvilLog); } catch (e) {} }
   }
   const wall = ((Date.now() - t0) / 1000).toFixed(1);
   console.log("──");
