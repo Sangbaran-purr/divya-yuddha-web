@@ -721,6 +721,22 @@ for (const r of LK_P2.slice(-1)) {
   ok(r[0] + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(r[1])), r[1]);
   ok(r[0] + " — carried verbatim by " + r[2], blk.indexOf(JSON.stringify(r[1])) >= 0, r[1]);
 }
+// BUY-NOTE-1 (owner, 2026-12-02) — the note at the top of the buy panel with both switches on: §16 → LOCKER_BUY_NOTE
+const LK_NOTE = [
+  ["LKN1 note title", "This is the DYC coin sale (ICO)."],
+  ["LKN2 note body", "Coins bought here are locked in your own locker. Nothing is released until DYC lists on an exchange. After that, one twenty-fourth is released each month for 24 months."],
+  ["LKN3 note ask", "Buying DYC to play?"],
+  ["LKN4 note store", "Use the Store instead. The Torana bundle or a Top Up gives you DYC you can use at the tables straight away."],
+  ["LKN5 note link", "Go to the Store"],
+];
+{
+  const src = fs.readFileSync(path.resolve(__dirname, "..", "js", "dashboard.js"), "utf8"), blk = (src.split("var LOCKER_BUY_NOTE = {")[1] || "").split("};")[0];
+  for (const [tag, line] of LK_NOTE) {
+    ok(tag + " — in §16 of the doc", LK_DOC.split("\n").some((l) => norm(l.replace(/^- /, "")) === norm(line)), line);
+    ok(tag + " — carried verbatim by js/dashboard.js (LOCKER_BUY_NOTE)", blk.indexOf(JSON.stringify(line)) >= 0, line);
+  }
+  ok("LKN6 · the note's link opens the Store's bundle section (store.html#bundle)", blk.indexOf('href: "store.html#bundle"') >= 0);
+}
 const P2_DASH = fs.readFileSync(path.resolve(__dirname, "..", "js", "dashboard.js"), "utf8");
 const P2_MORE_BLK = (P2_DASH.split("var LOCKER_BUY_MORE = {")[1] || "").split("};")[0];
 const P2_ERR_BLK = (P2_DASH.split("var LOCKER_ERR_PLAIN = {")[1] || "").split("};")[0];
@@ -825,7 +841,9 @@ ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve 
   for (const [tag, line] of [["WS1 won", "Won at the tables, not yet withdrawn"], ["WS2 note", "Press Withdraw as USDT to see exactly what you can withdraw today. Nothing moves until you confirm."],
                              ["WS3 desk", "Staking-rewards cash-out is closed for now — the USDT reserve is empty. Your collected rewards stay safe and playable."],
                              ["WS6 title", "Nothing was sent"], ["WS7 sig", "You declined the signature in your wallet. Nothing was sent."],
-                             ["WS8 tx", "You declined the transaction in your wallet. Nothing was sent."]]) {
+                             ["WS8 tx", "You declined the transaction in your wallet. Nothing was sent."],
+                             ["WS11 all out", "You have withdrawn everything you have won at the tables so far."],      // BUY-NOTE-1 part 2 (owner 2026-12-02)
+                             ["WS12 unread", "We can't read your table winnings right now. Nothing is lost."]]) {
     ok(tag + " — in §18 of the doc", WS_DOC.split("\n").some((l) => l.replace(/^- /, "").trim() === line), line);
     ok(tag + " — carried verbatim by dashboard.js", DASH.indexOf(JSON.stringify(line)) >= 0, line);
   }
@@ -838,6 +856,6 @@ ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve 
   ok("WS5 · ONE button (owner ruling 22:38): no \"Request approval\" button and no win-coupon id left in dashboard.js", DASH.indexOf("Request approval") < 0 && DASH.indexOf("win-coupon") < 0);
 }
 
-const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + LK_P2.length + LK_P2B.length + LK_P2E.length + RR_LAW.length + SR_LAW.length;
+const RULED_ALL = RULED_N + DASH_LAW.length + MI_LAW.length + T_LAW.length + WI_LAW.length + LK_LAW.length + LK_ERR.length + LK_REP.length + LK_ADM.length + LK_MINT.length + LK_P2.length + LK_NOTE.length + LK_P2B.length + LK_P2E.length + RR_LAW.length + SR_LAW.length;
 console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail) + " (" + RULED_ALL + " ruled lines × doc+code across EIGHT pairs, + " + (pass + fail - RULED_ALL * 2) + " structural)");
 process.exit(fail === 0 ? 0 : 1);

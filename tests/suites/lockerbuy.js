@@ -31,6 +31,12 @@ const HEAD = (f) => execSync("git show HEAD:" + f, { cwd: SITE, encoding: "utf8"
 const DATE = "1 December 2026";
 const HEADLINE = "100% locked. Released in 24 months from exchange listing.";
 const DETAIL = "Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.";
+// BUY-NOTE-1 (owner, 2026-12-02) — the note at the top of the buy panel with both switches on (DETAIL above is no longer shown there)
+const NOTE = ["This is the DYC coin sale (ICO).",
+  "Coins bought here are locked in your own locker. Nothing is released until DYC lists on an exchange. After that, one twenty-fourth is released each month for 24 months.",
+  "Buying DYC to play? Use the Store instead. The Torana bundle or a Top Up gives you DYC you can use at the tables straight away.",
+  "Go to the Store"];
+const LIVE_PANEL = "4214006";   // the commit live when BUY-NOTE-1 was built: with phase 2 off the buy panel must be its markup, byte for byte
 const VAULT_LINE = "Since " + DATE + ", every purchase made on this site is held in full in the buyer's own locker. Purchases made before " + DATE + " keep their original terms: 15% at purchase and 85% vesting across the two years after listing.";
 const OLD_SPLIT = /15% Liquid|85% Vesting|15% lands in your wallet|85% into vesting|to your wallet now|Activate staking|activate staking/;
 const dycOut = (usd6) => (usd6 * 10n ** 12n * DEC) / (8n * 10n ** 15n);   // the presale price: $0.008
@@ -220,6 +226,7 @@ async function calcReady(w) { await w.DYWallet.connect(); await H.until(() => !!
 function typeAmt(w, v) { const i = w.document.getElementById("buy-amt"); i.value = v; i.dispatchEvent(new w.Event("input")); }
 const sends = (eth) => eth.__calls.filter((m) => m === "eth_sendTransaction").length;
 
+let S6_PANEL = null;   // S6's panel reader, reused by the planted bug B7
 async function run() {
   console.log("\n── VEST-100-1 · phase 2 part 2 · portal purchases into lockers ──");
   await H.preflight();
@@ -247,6 +254,20 @@ async function run() {
     for (const [vn, L] of P2OFF) { const v = await visit(c, wallet, { contracts: fullContracts, lockers: L }); H.teardown(v.h); r.push(sameSnap(base1.snap, v.snap) ? "" : vn + ": " + why(base1.snap, v.snap)); }
     ok("S3 · phase 1 on, phase 2 off (buy false · no claim · no date · buy not exactly true · the keys absent), " + who + ": the committed phase-1 dashboard", r.every((x) => !x), r.filter(Boolean).join(" | "));
   }
+  // S6 · BUY-NOTE-1: with lockers.buy false (and with everything off) the buy panel's markup is the live commit's, byte for byte
+  {
+    const LIVE = (f) => execSync("git show " + LIVE_PANEL + ":" + f, { cwd: SITE, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const LV = { htmlSrc: LIVE("dashboard.html"), mfSrc: LIVE("mf-config.js"), dashSrc: LIVE("js/dashboard.js") };
+    const panelOf = async (lockers, src) => { const p = await buyPage(c, c.N, { mode: "wallet", lockers: lockers, page: src || {} }); await calcReady(p.w); await H.sleep(800);
+      const html = p.w.document.getElementById("buy-panel").innerHTML; H.teardown(p.h); return html; };
+    const r = [];
+    for (const [vn, L] of [["buy false", Object.assign(P1(c), { buy: false, claim: c.cAddr, buyFrom: DATE })], ["everything off", { on: false, factory: c.fAddr, deployBlock: 1 }]]) {
+      const live = await panelOf(L, LV), now = await panelOf(L);
+      r.push(live === now && /15% Liquid/.test(now) && now.indexOf("buy-ico-note") < 0 ? "" : vn + ": " + (live === now ? "same but not the 15/85 panel" : "differs at " + [...now].findIndex((ch, i) => ch !== live[i])));
+    }
+    ok("S6 · BUY-NOTE-1: phase 2 off (buy false · everything off), the buy panel's markup is " + LIVE_PANEL + "'s byte for byte — the 15/85 panel, no note", r.every((x) => !x), r.filter(Boolean).join(" | "));
+    S6_PANEL = panelOf;
+  }
   {
     const base = await visitReport(c, ROLD); H.teardown(base.h);
     const now = await visitReport(c, {}); H.teardown(now.h);
@@ -268,10 +289,18 @@ async function run() {
     const w = p.w;
     await calcReady(w);
     const b = buyBody(w);
-    ok("P1 · the pass is asked for the WALLET (one call) although an old pass is held; the published list is never fetched; the calculator shows the ruled headline and detail and none of the 15/85 words",
-       p.seen.calls === 1 && !w.__fetches.some((u) => /allowlist/.test(u)) && b.indexOf(HEADLINE) >= 0 && b.indexOf(DETAIL) >= 0 && !OLD_SPLIT.test(b), b.slice(0, 300));
-    const nar = w.document.querySelector("#buy-body .buy-narrate");
-    ok("P1b · the explanation under Buy DYC is in the page's body-text colour (var(--parchment)), not the dim label gold", !!nar && nar.getAttribute("style") === "color:var(--parchment)" && nar.textContent === DETAIL);
+    ok("P1 · the pass is asked for the WALLET (one call) although an old pass is held; the published list is never fetched; the calculator shows the ruled headline and none of the 15/85 words",
+       p.seen.calls === 1 && !w.__fetches.some((u) => /allowlist/.test(u)) && b.indexOf(HEADLINE) >= 0 && !OLD_SPLIT.test(b), b.slice(0, 300));
+    // BUY-NOTE-1: the note, its four parts in order, all above the headline; the old detail line gone from the panel
+    const note = w.document.getElementById("buy-ico-note");
+    const parts = note ? [T(w, "#buy-ico-note .buy-reg-title")].concat([...note.querySelectorAll("p")].map((e) => e.textContent.replace(/\s+/g, " ").trim()), [T(w, "#buy-ico-store")]) : [];
+    const order = b.indexOf(NOTE[0]) >= 0 && NOTE.every((x, i) => i === 0 || b.indexOf(x) > b.indexOf(NOTE[i - 1])) && b.indexOf(NOTE[3]) < b.indexOf(HEADLINE);
+    ok("P1b · BUY-NOTE-1: the note heads the panel — \"" + NOTE[0] + "\", the locker sentence, \"Buying DYC to play? …\", \"Go to the Store\" — in that order, above the headline; the detail line is gone from the panel",
+       note && note === w.document.getElementById("buy-body").firstElementChild && JSON.stringify(parts) === JSON.stringify(NOTE) && order && b.indexOf(DETAIL) < 0 && !w.document.querySelector("#buy-body .buy-narrate"), JSON.stringify(parts));
+    const lk = w.document.getElementById("buy-ico-store"), bq = note && note.querySelector("b");
+    ok("P1c · BUY-NOTE-1: the link opens the Store (store.html#bundle, in this tab); the first line and \"Buying DYC to play?\" stand out (the title face, the burnished gold)",
+       !!lk && lk.tagName === "A" && lk.getAttribute("href") === "store.html#bundle" && !lk.getAttribute("target") && !!bq && bq.textContent === "Buying DYC to play?" && /--gold-burnished/.test(bq.getAttribute("style") || "")
+       && w.document.querySelector("#buy-ico-note .buy-reg-title") !== null, lk && lk.outerHTML);
     const stored = JSON.parse(w.localStorage.getItem("dymf::lockerPass::" + L_P.toLowerCase()) || "null");
     ok("P2 · the pass is kept under a key that names the LOCKER the factory reports ({wallet, locker, sig}); the old key is left as it was",
        stored && stored.wallet === c.P.address && stored.locker === L_P && ethers.verifyTypedData({ name: "DYCoinSale", version: "1", chainId: c.chainId, verifyingContract: c.addrs.sale },
@@ -530,6 +559,12 @@ async function run() {
     await H.until(() => !!p.w.document.getElementById("buy-done"), 40000, "the purchase").catch(() => {});
     ok("B4 · an unlimited approval: the factory keeps an allowance after the buy — P6 would be red", (await c.usdt.allowance(X.address, c.fAddr)) > 0n);
     H.teardown(p.h);
+  }
+  {
+    // B7 · BUY-NOTE-1: the note's gate widened to phase 1 alone — with lockers.buy false the note shows (S6 bites)
+    const src = mutate("      (phase2On() ? lockerBuyNote() : \"\") +\n", "      (lockersOn() ? lockerBuyNote() : \"\") +\n");
+    const html = await S6_PANEL(Object.assign(P1(c), { buy: false, claim: c.cAddr, buyFrom: DATE }), { dashSrc: src });
+    ok("B7 · the note shown with lockers.buy false: the buy panel carries the note and is no longer " + LIVE_PANEL + "'s — S6 would be red", html.indexOf("buy-ico-note") >= 0 && html.indexOf(NOTE[0]) >= 0);
   }
   console.log("\n" + (fail === 0 ? "ALL GREEN" : "FAILURES") + " — " + pass + "/" + (pass + fail));
   process.exit(fail === 0 ? 0 : 1);

@@ -11,6 +11,8 @@
 //   W7 · after signing, the service's figures replace it · W8 · the button styles in each state
 //   W9 · the REWARDS card's red line names its desk
 //   B1–B3 · planted bugs: a non-liquid win counted · a figure on a failed read · "Request approval" dim while enabled
+//   BUY-NOTE-1 part 2 (owner 2026-12-02): N1 all withdrawn → "You have withdrawn everything …" · W5 a failed read → "We can't read
+//   your table winnings …" · W3/W1c never won / something left → no line · B8 the "everything withdrawn" line on a failed read
 const fs = require("fs");
 const path = require("path");
 const { execSync } = require("child_process");
@@ -134,6 +136,9 @@ async function visit(c, wallet, opts) {
 }
 const escrowReads = (esc) => REC.items.map((s) => JSON.parse(s)).filter((o) => o.m === "eth_getLogs" && String(((o.p || [])[0] || {}).address || "").toLowerCase() === esc.toLowerCase());
 const fig = (w) => { const e = w.document.getElementById("win-won"); return e ? T(w, "#win-won .win-amt") : null; };
+const ALL_OUT = "You have withdrawn everything you have won at the tables so far.";
+const UNREAD = "We can't read your table winnings right now. Nothing is lost.";
+const noneLine = (w) => { const e = w.document.getElementById("win-none"); return e ? T(w, "#win-none") : null; };
 // the live-button rule: present in the CSS given, and matching exactly the enabled button
 function liveRule(css) { return css.indexOf(LIVE_SEL + "{") >= 0 && /#winnings-body \.win-steps \.rite-btn:not\(\[disabled\]\)\{color:var\(--gold-burnished\);border-color:var\(--gold-burnished\)/.test(css); }
 const btn = (w) => w.document.getElementById("win-redeem");
@@ -199,7 +204,7 @@ async function run() {
   {
     const h = await visit(c, P.W);
     ok("W1c · after the withdrawal of 150 DYC the figure is what is left: 39.00 DYC (redeemed " + ethers.formatUnits(await c.desk.redeemed(P.W.address), 18) + ")",
-       fig(h.w) === "39.00DYC", fig(h.w));
+       fig(h.w) === "39.00DYC" && noneLine(h.w) === null, fig(h.w) + " · line " + noneLine(h.w));
     ok("W1d · one withdrawal per 24 hours: the button is shut and dim, and the card says when it reopens", btn(h.w).disabled && !btn(h.w).matches(LIVE_SEL) && /^Your next withdrawal opens at /.test(T(h.w, ".win-wait")), T(h.w, ".win-wait"));
     H.teardown(h);
   }
@@ -349,7 +354,7 @@ async function run() {
     const extra = REC.items.length - baseItems.length, extraHttp = REC.http - baseHttp;
     const er = escrowReads(c.addrs.esc), p0 = er[0] && er[0].p[0];
     ok("W3 · a wallet with no wins: no figure; above the button the card is HEAD's (the lead, the dashes, the parts)",
-       fig(h.w) === null && /^—\s*DYC/.test(T(h.w, ".win-amt")) && T(h.w, "#win-part-w") === "—" && T(h.w, "#win-part-i") === "—");
+       fig(h.w) === null && /^—\s*DYC/.test(T(h.w, ".win-amt")) && T(h.w, "#win-part-w") === "—" && T(h.w, "#win-part-i") === "—" && noneLine(h.w) === null, "line " + noneLine(h.w));
     ok("W4 · one more request per connected load than before WIN-SHOW-1 (c91359c): " + extraHttp + " HTTP / " + extra + " call — ONE eth_getLogs on the escrow, from its start block to the read's block (numbers, never \"latest\")",
        extraHttp === 1 && extra === 1 && er.length === 1 && p0.fromBlock === "0x1" && /^0x[0-9a-f]+$/.test(p0.toBlock) && p0.toBlock !== "latest", JSON.stringify(p0));
     H.teardown(h);
@@ -359,7 +364,17 @@ async function run() {
     REC.refuseLogsAt = c.addrs.esc;
     const h = await visit(c, P.W);
     REC.refuseLogsAt = null;
-    ok("W5 · the escrow read refused: no figure, the card as before (\"—\")", fig(h.w) === null && /^—\s*DYC/.test(T(h.w, ".win-amt")));
+    ok("W5 · the escrow read refused: no figure, the dashes (\"—\"), and ONE line — \"" + UNREAD + "\" (never the \"everything withdrawn\" line)",
+       fig(h.w) === null && /^—\s*DYC/.test(T(h.w, ".win-amt")) && noneLine(h.w) === UNREAD && T(h.w, "#winnings-body").indexOf(ALL_OUT) < 0, "line " + noneLine(h.w));
+    H.teardown(h);
+  }
+  // N1 · BUY-NOTE-1 part 2: everything won has been withdrawn (O1: 9 won at the tables, 200 withdrawn) → the one line, nothing else changes
+  {
+    const h = await visit(c, P.O1);
+    const red = await c.desk.redeemed(P.O1.address);
+    ok("N1 · all withdrawn (O1: the tables figure read, " + ethers.formatUnits(red, 18) + " DYC withdrawn, nothing left): no figure, the dashes, and ONE line — \"" + ALL_OUT + "\"; the 24-hour line stays",
+       red > 0n && fig(h.w) === null && /^—\s*DYC/.test(T(h.w, ".win-amt")) && T(h.w, "#win-part-w") === "—" && noneLine(h.w) === ALL_OUT
+       && h.w.document.querySelectorAll("#win-none").length === 1 && /^Your next withdrawal opens at /.test(T(h.w, ".win-wait")), "line " + noneLine(h.w) + " · wait " + T(h.w, ".win-wait"));
     H.teardown(h);
   }
   // W6 · before connect
@@ -385,6 +400,14 @@ async function run() {
     const h = await visit(c, P.W, { dashSrc: mut("function () { winTables = { addr: me, wei: null }; }", "function () { winTables = { addr: me, wei: 1000n * 10n ** 18n }; }") });
     REC.refuseLogsAt = null;
     ok("B2 · a figure shown on a failed read (W5 bites)", fig(h.w) !== null, fig(h.w)); H.teardown(h);
+  }
+  {
+    // B8 · BUY-NOTE-1 part 2: a failed tables read taken as 0 — the "everything withdrawn" line shows on a failed read (W5 bites)
+    REC.refuseLogsAt = c.addrs.esc;
+    const h = await visit(c, P.W, { dashSrc: mut("    if (winTables.wei == null) return W_TABLES_UNREAD;\n    var red = BigInt(data.win.redeemed || 0);\n    return red > 0n && winTables.wei <= red ? W_ALL_OUT : null;",
+                                                 "    var red = BigInt(data.win.redeemed || 0);\n    return red > 0n && (winTables.wei || 0n) <= red ? W_ALL_OUT : null;") });
+    REC.refuseLogsAt = null;
+    ok("B8 · a failed read taken as \"nothing left\": the card says \"" + ALL_OUT + "\" on a failed read (W5 bites)", noneLine(h.w) === ALL_OUT, "line " + noneLine(h.w)); H.teardown(h);
   }
   ok("B3 · the button drawn dim while enabled — the CSS without the live rule fails the W8 check",
      liveRule(CSS) && !liveRule(CSS.replace(LIVE_SEL + "{", "#winnings-body .win-steps .rite-btn.never{")));

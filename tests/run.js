@@ -19,7 +19,7 @@ const PICK = ARGS.filter(function (a) { return a.indexOf("--") !== 0; });
 
 // name → file. copyproof is already committed under mp/ and needs no chain; it runs first and fastest.
 const SUITES = [
-  { name: "copyproof",     file: path.join(H.SITE, "mp", "copyproof.js"), chain: false, expect: 569 },   // WIN-SHOW-1 +16 (WS1–WS10) · REWARDS-UI-1 +5 (RU1–RU3 the balances heading, doc+code) · VEST-100-1 +77 (phase 2 part 2: LKP1–4 + LKP6–14 the ruled lines doc+code, LKP5 schedule-only; phase 1 ruling 5a: LKM1 the Mint sentence doc+code, LKM2 not in mint.html; part 3b: LKA2 the no-checksum warning doc+code; part 3: LKR3–5 the report labels doc+code, LKA1 the panel warning doc+code; part 2: LKR1 report line doc+code, LKR2 schedule-only; §16 LOCKERS: 13 lines doc+code, 3 errors doc+code, LK15 schedule-only, LK16 retired lines; 2026-11-27 wording change)
+  { name: "copyproof",     file: path.join(H.SITE, "mp", "copyproof.js"), chain: false, expect: 584 },   // BUY-NOTE-1 +15 (LKN1–LKN5 the buy note doc+code, LKN6 its link, WS11–WS12 the two Withdraw lines doc+code) · WIN-SHOW-1 +16 (WS1–WS10) · REWARDS-UI-1 +5 (RU1–RU3 the balances heading, doc+code) · VEST-100-1 +77 (phase 2 part 2: LKP1–4 + LKP6–14 the ruled lines doc+code, LKP5 schedule-only; phase 1 ruling 5a: LKM1 the Mint sentence doc+code, LKM2 not in mint.html; part 3b: LKA2 the no-checksum warning doc+code; part 3: LKR3–5 the report labels doc+code, LKA1 the panel warning doc+code; part 2: LKR1 report line doc+code, LKR2 schedule-only; §16 LOCKERS: 13 lines doc+code, 3 errors doc+code, LK15 schedule-only, LK16 retired lines; 2026-11-27 wording change)
   { name: "p4",            file: path.join(__dirname, "suites", "p4.js"), chain: true, expect: 7 },
   { name: "p8rig",         file: path.join(__dirname, "suites", "p8rig.js"), chain: true, expect: 7 },
   { name: "p7dom",         file: path.join(__dirname, "suites", "p7dom.js"), chain: true, expect: 4 },
@@ -65,7 +65,7 @@ const SUITES = [
   { name: "readfail",      file: path.join(__dirname, "suites", "readfail.js"), chain: true, expect: 20 },   // RPC-CLEANUP-1: every failure face — the ruled sentence + Try again within its limit; Try again re-reads
   { name: "storereads",    file: path.join(__dirname, "suites", "storereads.js"), chain: true, expect: 16 },   // STORE-READS-1: the store's read budget (≤3 wallet-less, ≤6 connected), no grid re-read on connect, the purchase's fresh read
   { name: "stakegate",     file: path.join(__dirname, "suites", "stakegate.js"), chain: true, expect: 31, capMs: 900000 },   // REWARDS-UI-1: the staking parts shown only to whoever can use them (owner rulings 2026-12-01)
-  { name: "winshow",       file: path.join(__dirname, "suites", "winshow.js"), chain: true, expect: 39, capMs: 900000 },   // WIN-SHOW-1: what you have won, shown before any signing (owner rulings 2026-12-01)
+  { name: "winshow",       file: path.join(__dirname, "suites", "winshow.js"), chain: true, expect: 41, capMs: 900000 },   // BUY-NOTE-1 part 2: +2 (N1 all withdrawn, B8 the line on a failed read) · WIN-SHOW-1: what you have won, shown before any signing (owner rulings 2026-12-01)
   { name: "dashreads",     file: path.join(__dirname, "suites", "dashreads.js"), chain: true, expect: 24, capMs: 600000 },   // DASH-READS-1: the dashboard's cards in ≤6 calls / ≤3 HTTP (was ~32/~32), 0 wallet-less, no re-read on a wallet event, a fresh read before every action
   { name: "halllimit",     file: path.join(__dirname, "suites", "halllimit.js"), chain: true, expect: 8 },
   { name: "siteaudit",     file: path.join(__dirname, "suites", "siteaudit.js"), chain: false, expect: 48 },   // VEST-100-1 ruling 5a: +5 (MK1–MK5 the Mint locker sentence) · phase 2 part 2: +9 (MK6–MK14 the Mint in three states, Station III, the two-card row)
@@ -115,7 +115,7 @@ const SUITES = [
   // screen; simulate → sign → simulate → sign with the exact approval; the allowance back to 0; the batch limit; read-back.
   { name: "vesteddrop",    file: path.join(__dirname, "suites", "vesteddrop.js"), chain: true, expect: 72, capMs: 900000 },
   { name: "adminlockers",  file: path.join(__dirname, "suites", "adminlockers.js"), chain: true, expect: 37, capMs: 300000 },   // VEST-100-1 phase 2 part 3: the admin pages (AS three states · AR Registry · AT Torana · AA Approve · AG Registry gate · AD Access Drop · AB planted bugs); ~60 s · part 3c (owner rulings R1–R3, 30 Nov 2026): 31 → 36 · part 4 (owner rulings 1 Dec 2026, the locked line, the Approve colour, the word break, AB7): 36 → 37
-  { name: "lockerbuy",     file: path.join(__dirname, "suites", "lockerbuy.js"), chain: true, expect: 48, capMs: 1200000 },   // VEST-100-1 phase 2 part 4 (owner ruling 9, 1 Dec 2026): +8 (K1–K6 the kept pass refused by the sale, B5–B6) · VEST-100-1 phase 2 part 2: the three states, the buy into the locker, the report, 4 planted bugs
+  { name: "lockerbuy",     file: path.join(__dirname, "suites", "lockerbuy.js"), chain: true, expect: 51, capMs: 1200000 },   // BUY-NOTE-1: +3 (P1c the note's link, S6 phase 2 off = 4214006's panel, B7 the note with buy false) · VEST-100-1 phase 2 part 4 (owner ruling 9, 1 Dec 2026): +8 (K1–K6 the kept pass refused by the sale, B5–B6) · VEST-100-1 phase 2 part 2: the three states, the buy into the locker, the report, 4 planted bugs
 ];
 
 function freePort() {

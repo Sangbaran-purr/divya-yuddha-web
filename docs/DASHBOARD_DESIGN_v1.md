@@ -384,6 +384,21 @@ The buy panel (doc → `js/dashboard.js` LOCKER_BUY_COPY), replacing the 15% / 8
 - 100% locked. Released in 24 months from exchange listing.
 - Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.
 
+**BUY-NOTE-1 (owner, 2026-12-02) — the note at the top of the buy panel.** With both switches on (exactly when the lines
+above show), the panel opens with a note ABOVE the headline: this is the coin sale, everything bought here is locked, and a
+player who wants DYC to play is sent to the Store, whose Torana bundle and Top Up deliver DYC liquid. The link opens
+`store.html#bundle` (the Store's bundle section, the anchor the rite page, the Treasury and the Hall already use; it shows
+the bundle to a wallet without a Torana and the Top Up to a holder). House style: the first line in the panel's title face,
+"Buying DYC to play?" in the burnished gold, the rest in the body text; the link is the page's own button (`.btn-g`). The
+second line above (the detail) is **no longer shown in the panel** — the note says it, once; it still speaks in the pending
+box during a buy ("Your wallet will ask to buy. You pay … ."). The headline stays. With `buy` false the panel is
+exactly as before (the 15% / 85% tiles and narration). Ruled lines (doc → `js/dashboard.js` LOCKER_BUY_NOTE):
+- This is the DYC coin sale (ICO).
+- Coins bought here are locked in your own locker. Nothing is released until DYC lists on an exchange. After that, one twenty-fourth is released each month for 24 months.
+- Buying DYC to play?
+- Use the Store instead. The Torana bundle or a Top Up gives you DYC you can use at the tables straight away.
+- Go to the Store
+
 The Mint page (doc → `js/mintstatus.js` PHASE2_MINT_COPY), replacing the Vesting term's 15% liquid / 85% vests sentence:
 - Every purchase made on this site is held in full in the buyer's own locker and released in 24 months from exchange listing. Purchases made before [date] keep their original terms: 15% at purchase and 85% vesting across the two years after listing.
 
@@ -503,3 +518,12 @@ the box says "Nothing was sent" with "One moment. You can try again in 0:59." an
 - You declined the transaction in your wallet. Nothing was sent.
 - One moment. You can try again in {m:ss}.
 - Try again in {m:ss}
+
+**WHEN NO FIGURE IS SHOWN (BUY-NOTE-1 part 2, owner 2026-12-02).** Before signing, where the card shows no "Won at the tables"
+figure, one line may stand under the dashes. (1) The tables figure was read, the desk shows an earlier withdrawal
+(`redeemed` > 0) and nothing is left (won ≤ redeemed): "You have withdrawn everything you have won at the tables so far."
+(2) The tables read failed or was refused (the rake check included): "We can't read your table winnings right now. Nothing
+is lost." — never the first line on a failed read. (3) A wallet that has never won and never withdrawn, a read still
+running, or the desk unread: no line (the card as before). Nothing else on the card changes; the 24-hour line stays.
+- You have withdrawn everything you have won at the tables so far.
+- We can't read your table winnings right now. Nothing is lost.

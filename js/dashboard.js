@@ -129,6 +129,18 @@ window.DYDash = (function () {
     headline: "100% locked. Released in 24 months from exchange listing.",
     detail: "Everything you buy is held for you in your own locker. Nothing arrives liquid. After DYC lists on an exchange, one twenty-fourth becomes collectable each month for 24 months.",
   };
+  // BUY-NOTE-1 (owner, 2026-12-02; DASHBOARD_DESIGN_v1 §16, pinned by mp/copyproof.js) — with both switches on, at the top of
+  // the buy panel, above the headline: this is the coin sale and everything bought here is locked; a player who wants DYC for
+  // the tables is sent to the Store (the Torana bundle or a Top Up — DYC that arrives liquid). It replaces the panel's detail
+  // line (LOCKER_BUY_COPY.detail still speaks in the pending box during a buy). With phase 2 off the panel is as it was.
+  var LOCKER_BUY_NOTE = {
+    title: "This is the DYC coin sale (ICO).",
+    body: "Coins bought here are locked in your own locker. Nothing is released until DYC lists on an exchange. After that, one twenty-fourth is released each month for 24 months.",
+    ask: "Buying DYC to play?",
+    askRest: "Use the Store instead. The Torana bundle or a Top Up gives you DYC you can use at the tables straight away.",
+    link: "Go to the Store",
+    href: "store.html#bundle",   // the Store's bundle section: the bundle for a wallet without a Torana, the Top Up for a holder
+  };
   // RULED (owner, 2026-11-30 — approved as drafted; DASHBOARD_DESIGN_v1 §16, pinned by mp/copyproof.js). Both switches on only.
   var LOCKER_BUY_MORE = {
     roomLeft: "Your wallet and your locker together can buy up to USD 25,000 in this round. You can buy up to USD {left} more.",
@@ -259,6 +271,11 @@ window.DYDash = (function () {
   var W_FRESH = "A win needs a few minutes on chain before it can be withdrawn.";
   // WIN-SHOW-1 (owner rulings 2026-12-01, docs/DASHBOARD_DESIGN_v1.md §18) — the figure shown BEFORE any signing
   var W_WON = "Won at the tables, not yet withdrawn";
+  // BUY-NOTE-1 part 2 (owner, 2026-12-02; §18) — where no figure is shown, before signing: the tables figure known, an earlier
+  // withdrawal on the desk and nothing left → W_ALL_OUT; the tables figure unreadable → W_TABLES_UNREAD. A wallet that has never
+  // won and never withdrawn sees neither (the card as before).
+  var W_ALL_OUT = "You have withdrawn everything you have won at the tables so far.";
+  var W_TABLES_UNREAD = "We can't read your table winnings right now. Nothing is lost.";
   var W_NOTHING_SENT = "Nothing was sent";                                                        // the result box's title when nothing went to the chain
   var W_DECLINED_SIG = "You declined the signature in your wallet. Nothing was sent.";
   var W_DECLINED_TX = "You declined the transaction in your wallet. Nothing was sent.";
@@ -1913,6 +1930,16 @@ window.DYDash = (function () {
     var red = BigInt(data.win.redeemed || 0), v = winTables.wei > red ? winTables.wei - red : 0n;
     return v > 0n ? v : null;
   }
+  // BUY-NOTE-1 part 2 — the one line in place of a figure: "unread" when the tables read failed or was refused (never a guess
+  // that all was withdrawn); "all out" only when the figure WAS read, the desk shows an earlier withdrawal, and nothing is left.
+  // Anything else (still reading, never won and never withdrawn, the desk unread): no line.
+  function winNoneLine() {
+    var me = String(W.state.address || "").toLowerCase();
+    if (!winTables || winTables.addr !== me || !data.win || data.winErr) return null;
+    if (winTables.wei == null) return W_TABLES_UNREAD;
+    var red = BigInt(data.win.redeemed || 0);
+    return red > 0n && winTables.wei <= red ? W_ALL_OUT : null;
+  }
 
   function renderWinnings() {
     renderInvites();                              // the invites card rides every repaint of its sibling
@@ -1947,13 +1974,15 @@ window.DYDash = (function () {
     var iTxt = parts ? fmt(parts.i, dec) + " DYC" : "—";
 
     var won = (!parts && !unknown) ? winTablesFigure() : null;   // WIN-SHOW-1: before signing only; the service's figures rule after
+    var noneLine = (!parts && !unknown && won == null) ? winNoneLine() : null;   // BUY-NOTE-1 part 2
     var h = "<p class='win-lead'>" + esc(V_LEAD) + "</p>"
       + (won != null
         ? "<div class='win-won' id='win-won'><div class='win-won-k'>" + esc(W_WON) + "</div>"
           + "<div class='win-amt'>" + fmt(won, dec) + "<span class='u'>DYC</span></div>"
           + "<p class='win-note win-won-note'>" + esc(W_WON_NOTE) + "</p></div>"
         : "<div class='win-amt'>" + amtTxt + "<span class='u'>DYC</span></div>"
-          + "<div class='win-usdt'>" + (usdTxt === "—" ? "—" : "&#8776; " + usdTxt + " USDT") + "</div>")
+          + "<div class='win-usdt'>" + (usdTxt === "—" ? "—" : "&#8776; " + usdTxt + " USDT") + "</div>"
+          + (noneLine ? "<p class='win-note' id='win-none'>" + esc(noneLine) + "</p>" : ""))
       + "<div class='win-parts'>"
       + "<div class='win-part'><span class='win-part-k'>Winnings</span><span class='win-part-v' id='win-part-w'>" + wTxt + "</span></div>"
       + "<div class='win-part'><span class='win-part-k'>Invite rewards</span><span class='win-part-v' id='win-part-i'>" + iTxt + "</span></div>"
@@ -1992,7 +2021,8 @@ window.DYDash = (function () {
       + "<p class='win-note'>" + esc(W_FACILITY) + " " + esc(W_FRESH) + "</p>";
 
     host.innerHTML = h;
-    // THE ONE BUTTON: every press starts clean and asks for a FRESH approval before any transaction can be asked for.
+    // THE ONE BUTTON: every press starts clean — it reuses the approval this visit holds (WIN-SHOW-1b: same wallet and network,
+    // under 10 minutes, no withdrawal sent with it) or asks for a fresh one — before any transaction can be asked for.
     if ($("win-redeem")) $("win-redeem").onclick = freshThen(actWithdraw);
   }
 
@@ -2086,7 +2116,7 @@ window.DYDash = (function () {
   // plain words, decode failures in the WINNINGS context so the desk answers in its own words. Never reached without
   // a coupon the service actually returned.
   function actWinningsRedeem() {
-    if (!winCoupon) return;                       // only ever reached with the approval this press just fetched
+    if (!winCoupon) return;                       // only ever reached with this press's approval: fetched now, or the held one reused (WIN-SHOW-1b)
     var c = cfg(), parts = winParts();
     if (!parts || parts.total === 0n) { winFail(SVC_PLAIN.NOTHING_TO_WITHDRAW); winRest(); return; }
     if (data.win && parts.total < BigInt(data.win.min)) { winFail(ERR_WINNINGS.BelowMinimum); winRest(); return; }
@@ -2156,7 +2186,7 @@ window.DYDash = (function () {
         });
       }).catch(function (e) {
         pending(false);
-        winRest();                                // the approval is dropped: the next press asks for a fresh one
+        winRest();                                // the card rests; the held approval stays for the next press unless a withdrawal went out with it (WIN-SHOW-1b)
         if (e === "stop") return;
         var declined = e && (e.code === 4001 || e.code === "ACTION_REJECTED");
         // "Nothing was sent" only when no transaction of this press reached the chain; a sent one keeps today's title
@@ -2684,6 +2714,17 @@ window.DYDash = (function () {
           "border:1px solid " + (on ? "var(--gold-burnished)" : "var(--gold-hairline)") + ";background:" + (on ? "rgba(232,200,116,.14)" : "transparent") + ";color:inherit'>" + x.label + "</button>";
       }).join("") + "</div>";
   }
+  // BUY-NOTE-1 — the note at the top of the buy panel (both switches on only). House style: the panel's own title face for its
+  // first line, the burnished gold for "Buying DYC to play?", the body text otherwise; the link is the page's own button.
+  function lockerBuyNote() {
+    var N = LOCKER_BUY_NOTE;
+    return "<div class='buy-reg' id='buy-ico-note' style='margin-bottom:12px'>" +
+      "<div class='buy-reg-title'>" + N.title + "</div>" +
+      "<p style='opacity:1;color:var(--parchment);margin:0 0 8px'>" + N.body + "</p>" +
+      "<p style='opacity:1;color:var(--parchment);margin:0 0 12px'><b style='color:var(--gold-burnished)'>" + N.ask + "</b> " + N.askRest + "</p>" +
+      "<a class='btn-g' id='buy-ico-store' href='" + N.href + "' style='display:inline-block;text-decoration:none'>" + N.link + "</a>" +
+      "</div>";
+  }
   function renderCalculator(b, isPresale) {
     var coin = buyCoin();
     // GAS-HELP-1 R0 — the panel is re-drawn on connect, on a wallet change, after a transaction and on every failed-read
@@ -2693,6 +2734,7 @@ window.DYDash = (function () {
     var typing = !!caret;
     buyState.focus = null;
     b.innerHTML =
+      (phase2On() ? lockerBuyNote() : "") +
       coinSwitch() +
       "<label class='fld'>Amount in (" + coin.label + ")</label>" +
       "<div class='buy-calc'><input class='txt' id='buy-amt' inputmode='decimal' placeholder='100' /><span class='buy-out'>You receive <b id='buy-dyc'>—</b> DYC</span></div>" +
@@ -2704,7 +2746,8 @@ window.DYDash = (function () {
           "</div>") +
       "<div class='buy-min' id='buy-min'></div>" +
       "<button class='btn-g btn-p btn-block' id='buy-go'>Buy DYC</button>" +
-      (phase2On() ? "<div class='buy-narrate' style='color:var(--parchment)'>" : "<div class='buy-narrate'>") + (phase2On() ? LOCKER_BUY_COPY.detail : "Your wallet will ask you to approve " + coin.label + " (only if needed), then to buy — 15% lands in your wallet, 85% into vesting.") + "</div>";
+      // BUY-NOTE-1: with phase 2 on, the detail line is gone from here (the note above says it, once)
+      (phase2On() ? "" : "<div class='buy-narrate'>" + "Your wallet will ask you to approve " + coin.label + " (only if needed), then to buy — 15% lands in your wallet, 85% into vesting." + "</div>");
     Array.prototype.forEach.call(b.querySelectorAll(".buy-coin-chip"), function (chipEl) {
       chipEl.onclick = function () { buyState.coin = chipEl.getAttribute("data-coin"); renderCalculator(b, isPresale); };
     });
