@@ -484,6 +484,16 @@ staking-rewards Cash Out, the drop redeem.
 
 **The REWARDS card's red line names its desk** (the staking-rewards cash-out desk, RoiRedemption).
 
+**ONE APPROVAL KEPT (WIN-SHOW-1b, owner 2026-12-02 — replaces "a fresh approval every press").** The winnings service
+allows one approval per wallet per minute (`minIntervalMs`, RATE_LIMITED). The card keeps the last approval the service gave
+this wallet, in memory for this page visit only, and the next press reuses it: no new signature, no request to the service,
+straight to the same confirm with the same amounts. It asks afresh only when none is held, the held one is 10 minutes old,
+a withdrawal was sent with it, or the wallet or network changed. Reuse is safe on chain: the approval states LIFETIME
+ceilings bound to the wallet (`hashCoupon(msg.sender, …)`) with a 4-hour deadline, and the desk pays only what is above
+`redeemed` / `invitePaid` (`_checkEntitled`). If the service still answers RATE_LIMITED (a reload loses the kept approval),
+the box says "Nothing was sent" with "One moment. You can try again in 0:59." and the button counts down ("Try again in
+0:59") and comes back live by itself at zero.
+
 ### Ruled copy (pinned by `mp/copyproof.js`, doc → `js/dashboard.js`)
 - Won at the tables, not yet withdrawn
 - Press Withdraw as USDT to see exactly what you can withdraw today. Nothing moves until you confirm.
@@ -491,3 +501,5 @@ staking-rewards Cash Out, the drop redeem.
 - Nothing was sent
 - You declined the signature in your wallet. Nothing was sent.
 - You declined the transaction in your wallet. Nothing was sent.
+- One moment. You can try again in {m:ss}.
+- Try again in {m:ss}

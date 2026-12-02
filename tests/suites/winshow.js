@@ -98,8 +98,8 @@ async function winChain() {
   Object.assign(c.addrs, { esc: escA });
   return c;
 }
-async function couponFor(c, wallet, cumulative) {
-  const signer = makeCouponSigner({ privateKey: c.signer.privateKey, chainId: c.chainId, deskAddress: c.addrs.desk, clock: { now: () => Date.now() } });
+async function couponFor(c, wallet, cumulative, shiftMs) {
+  const signer = makeCouponSigner({ privateKey: c.signer.privateKey, chainId: c.chainId, deskAddress: c.addrs.desk, clock: { now: () => Date.now() + (shiftMs || 0) } });
   const s = await signer.sign(wallet, cumulative, 0n);
   return { coupon: s.coupon, signature: s.signature, cumulativeWinningsWei: s.coupon.cumulativeWinningsWei, cumulativeInviteWei: s.coupon.cumulativeInviteWei, deadline: s.coupon.deadline };
 }
@@ -107,7 +107,7 @@ function svc(c, wallet, cumulative, o) {
   o = o || {};
   return {
     "/winnings/challenge": () => o.unreachable ? { __throw: true } : ({ nonce: "n-1", message: "Divya Yuddha — winnings withdrawal\nnonce: n-1" }),
-    "/winnings/coupon": () => o.refuse ? { refused: o.refuse } : couponFor(c, wallet, cumulative),
+    "/winnings/coupon": () => o.refuse ? { refused: o.refuse, sentence: o.sentence } : couponFor(c, wallet, cumulative, o.shiftMs),
     "/winnings/policy": () => ({ capUsd: 100 }),
   };
 }
@@ -118,7 +118,7 @@ function page(c, wallet, opts) {
     winnings: { desk: c.addrs.desk, service: "https://bot.test" },
     svc: svc(c, wallet.address, opts.cumulative == null ? 0n : opts.cumulative, opts.svcOpts),
     stakeEscrow: { address: c.addrs.esc, deployBlock: 1 },
-    ls: { "dymf::config": JSON.stringify({ deployBlock: 1 }) },
+    ls: { "dymf::config": JSON.stringify(Object.assign({ deployBlock: 1 }, opts.ov || {})) },   // ov: the page's own test overrides (winHoldMs, winWaitMs)
   }, opts));
 }
 const settled = async (w, connected) => {
@@ -150,6 +150,10 @@ function declineNext(h, method) {
 }
 async function press(h) { btn(h.w).click(); await H.until(() => confirmOpen(h.w) || failMsg(h.w).length > 0, 20000, "the press to show its confirm or its line").catch(() => {}); await H.sleep(400); }
 function closeFail(w) { const b = w.document.getElementById("ov-fail-close"); if (b) b.click(); }
+const asked = (h) => h.w.__fetches.filter((u) => /\/winnings\/coupon/.test(u)).length;        // approval requests to the service
+const signs = (h) => prompts(h).filter((m) => m === "personal_sign").length;
+async function cancelConfirm(h) { const x = h.w.document.getElementById("ov-confirm-cancel"); if (x) x.click(); await H.sleep(500); }
+async function liveAgain(h, ms) { await H.until(() => resting(h.w), ms || 20000, "the button live again").catch(() => {}); }
 
 async function run() {
   console.log("\n── WIN-SHOW-1 · what you have won, shown before any signing — and ONE button ──");
@@ -212,7 +216,15 @@ async function run() {
     ok("O2 · WALLET PROMPTS with the allowance already in place: 2 — the signature and the withdrawal (" + pr.join(", ") + ")",
        pr.length === 2 && pr[0] === "personal_sign" && pr[1] === "eth_sendTransaction" && (await c.desk.redeemed(P.O1.address)) === 200n * DEC,
        "redeemed " + (await c.desk.redeemed(P.O1.address)) + " · line: " + failMsg(h.w) + " · card: " + T(h.w, "#winnings-body").slice(0, 160));
+    // H4 · a withdrawal was SENT with the kept approval → never reused: past the 24 hours the next press asks afresh
+    const snap = await c.provider.send("evm_snapshot", []);
+    await c.provider.send("evm_increaseTime", [86401]); await c.provider.send("evm_mine", []);
+    h.w.DYDash._refresh(); await liveAgain(h);
+    await press(h);
+    ok("H4 · after a withdrawal was sent with it, the kept approval is never reused: the next press asks for a new signature (" + signs(h) + " in all) and the service again (" + asked(h) + ")",
+       signs(h) === 2 && asked(h) === 2);
     H.teardown(h);
+    await c.provider.send("evm_revert", [snap]);
   }
   // R1 · the service approves nothing → its plain line, no confirm, no transaction, the card rests
   {
@@ -255,8 +267,9 @@ async function run() {
     const line = failMsg(h.w), title = failTitle(h.w), restedAfter = resting(h.w);
     closeFail(h.w);
     await press(h);
-    ok("R4 · transaction declined: \"Nothing was sent\" / \"You declined the transaction in your wallet. Nothing was sent.\", the card rests, and pressing again asks a NEW signature",
-       title === NOTHING && line === "You declined the transaction in your wallet. Nothing was sent." && restedAfter && prompts(h).filter((m) => m === "personal_sign").length === 2 && (await c.desk.redeemed(P.O2.address)) === 0n);
+    ok("R4 · allowance declined: \"Nothing was sent\" / \"You declined the transaction in your wallet. Nothing was sent.\", the card rests — and pressing again REUSES the approval: the same confirm (300.00), no new signature, no request to the service",
+       title === NOTHING && line === "You declined the transaction in your wallet. Nothing was sent." && restedAfter && confirmOpen(h.w) && /300\.00/.test(T(h.w, "#ov-confirm-body"))
+       && signs(h) === 1 && asked(h) === 1 && (await c.desk.redeemed(P.O2.address)) === 0n, "signs " + signs(h) + " asked " + asked(h));
     H.teardown(h);
   }
   // R5 · the service unreachable → its line, rest
@@ -268,15 +281,76 @@ async function run() {
     H.teardown(h);
   }
 
+  // ═══ H · ONE APPROVAL KEPT (WIN-SHOW-1b) ═══
+  // H1 · press, sign, cancel, press again within a minute → the same confirm, no signature, no request to the service
+  {
+    const h = await visit(c, P.O2, { cumulative: 300n * DEC });
+    await press(h); const first = T(h.w, "#ov-confirm-body");
+    await cancelConfirm(h);
+    await press(h);
+    ok("H1 · cancel at the confirm, press again within a minute: the SAME confirm (" + T(h.w, "#ov-confirm-body").slice(0, 60) + "…) — 1 signature, 1 request to the service in all",
+       confirmOpen(h.w) && T(h.w, "#ov-confirm-body") === first && signs(h) === 1 && asked(h) === 1, "signs " + signs(h) + " asked " + asked(h));
+    H.teardown(h);
+  }
+  // H2 · the allowance already in place, the WITHDRAWAL itself declined, press again → the same
+  {
+    await (await c.dyc.connect(c.NM.O2).approve(c.addrs.desk, ethers.MaxUint256)).wait();
+    await c.provider.send("anvil_impersonateAccount", [P.O2.address]);
+    const h = await visit(c, P.O2, { cumulative: 300n * DEC });
+    declineNext(h, "eth_sendTransaction");
+    await press(h); h.w.document.getElementById("ov-confirm-go").click();
+    await H.until(() => failMsg(h.w).length > 0, 20000, "the declined withdrawal's line").catch(() => {});
+    const line = failMsg(h.w); closeFail(h.w);
+    await press(h);
+    ok("H2 · the withdrawal declined (\"" + line + "\"), press again: the same confirm, no new signature, no request to the service",
+       line === "You declined the transaction in your wallet. Nothing was sent." && confirmOpen(h.w) && /300\.00/.test(T(h.w, "#ov-confirm-body")) && signs(h) === 1 && asked(h) === 1);
+    H.teardown(h);
+  }
+  // H3 · a kept approval past its age → a fresh one (the 10 minutes shortened through the page's override)
+  {
+    const h = await visit(c, P.O2, { cumulative: 300n * DEC, ov: { winHoldMs: 1500 } });
+    await press(h); await cancelConfirm(h);
+    await H.sleep(2000);
+    await press(h);
+    ok("H3 · the kept approval older than its limit: the next press asks afresh (" + signs(h) + " signatures, " + asked(h) + " requests)", confirmOpen(h.w) && signs(h) === 2 && asked(h) === 2);
+    H.teardown(h);
+  }
+  // H5 · another wallet → a fresh one (an approval is never carried across wallets)
+  {
+    const h = await visit(c, P.O2, { cumulative: 300n * DEC });
+    await press(h); await cancelConfirm(h);
+    h.eth.__switchTo(P.N);
+    await H.until(() => /^—\s*DYC/.test(T(h.w, ".win-amt")) && resting(h.w), 20000, "the other wallet's card").catch(() => {});
+    await press(h);
+    ok("H5 · the wallet changed: the next press asks the NEW wallet for a signature and the service again (" + signs(h) + ", " + asked(h) + ")", signs(h) === 2 && asked(h) === 2);
+    H.teardown(h);
+  }
+  // H6 · the service answers RATE_LIMITED all the same (e.g. after a reload): the countdown, and live again at zero
+  {
+    const h = await visit(c, P.N, { svcOpts: { refuse: "RATE_LIMITED", sentence: "You've just asked for one — give it a minute and try again." } });
+    await press(h);
+    ok("H6 · too soon: \"Nothing was sent\" / \"One moment. You can try again in 0:59.\"; the button is shut and counts down (\"" + T(h.w, "#win-redeem") + "\")",
+       failTitle(h.w) === NOTHING && failMsg(h.w) === "One moment. You can try again in 0:59." && btn(h.w).disabled && /^Try again in 0:5\d$/.test(T(h.w, "#win-redeem")), failMsg(h.w));
+    H.teardown(h);
+    const g = await visit(c, P.N, { svcOpts: { refuse: "RATE_LIMITED" }, ov: { winWaitMs: 2500 } });
+    await press(g);
+    const during = btn(g.w).disabled; closeFail(g.w);
+    await H.sleep(3200);
+    ok("H6b · no dead end: at zero the button is live again by itself, reading \"Withdraw as USDT\"", during && resting(g.w) && T(g.w, "#win-redeem") === "Withdraw as USDT", T(g.w, "#win-redeem"));
+    H.teardown(g);
+  }
+
   // W3/W4 · a wallet with no wins: the card is HEAD's apart from the ONE button; one more request, the escrow's bounded getLogs
   {
-    const base = await visit(c, P.N, OLD); const baseItems = REC.items.slice(), baseHttp = REC.http; H.teardown(base);
+    // the base is the page BEFORE WIN-SHOW-1 (c91359c), named — not HEAD, which carries this work once it is committed
+    const PRE = (f) => execSync("git show c91359c:" + f, { cwd: SITE, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const base = await visit(c, P.N, { htmlSrc: PRE("dashboard.html"), mfSrc: PRE("mf-config.js"), dashSrc: PRE("js/dashboard.js") }); const baseItems = REC.items.slice(), baseHttp = REC.http; H.teardown(base);
     const h = await visit(c, P.N);
     const extra = REC.items.length - baseItems.length, extraHttp = REC.http - baseHttp;
     const er = escrowReads(c.addrs.esc), p0 = er[0] && er[0].p[0];
     ok("W3 · a wallet with no wins: no figure; above the button the card is HEAD's (the lead, the dashes, the parts)",
        fig(h.w) === null && /^—\s*DYC/.test(T(h.w, ".win-amt")) && T(h.w, "#win-part-w") === "—" && T(h.w, "#win-part-i") === "—");
-    ok("W4 · one more request per connected load than HEAD: " + extraHttp + " HTTP / " + extra + " call — ONE eth_getLogs on the escrow, from its start block to the read's block (numbers, never \"latest\")",
+    ok("W4 · one more request per connected load than before WIN-SHOW-1 (c91359c): " + extraHttp + " HTTP / " + extra + " call — ONE eth_getLogs on the escrow, from its start block to the read's block (numbers, never \"latest\")",
        extraHttp === 1 && extra === 1 && er.length === 1 && p0.fromBlock === "0x1" && /^0x[0-9a-f]+$/.test(p0.toBlock) && p0.toBlock !== "latest", JSON.stringify(p0));
     H.teardown(h);
   }
@@ -315,16 +389,37 @@ async function run() {
   ok("B3 · the button drawn dim while enabled — the CSS without the live rule fails the W8 check",
      liveRule(CSS) && !liveRule(CSS.replace(LIVE_SEL + "{", "#winnings-body .win-steps .rite-btn.never{")));
   {
-    // B4 · a transaction asked for WITHOUT a fresh approval: an earlier approval kept and reused by the next press
-    let src = mut("function winRest() { winCoupon = null; winBusy = false;", "function winRest() { winBusy = false;");
-    src = mut2(src, "    winCoupon = null; winView = null;                        // a FRESH approval, every press\n    actWinningsCoupon().then(function (got) { if (got) actWinningsRedeem(); });",
-                    "    if (winCoupon) { actWinningsRedeem(); return; }\n    actWinningsCoupon().then(function (got) { if (got) actWinningsRedeem(); });");
-    const h = await visit(c, P.O2, { cumulative: 300n * DEC, dashSrc: src });
+    // B4a · reuse after a withdrawal was sent: the approval kept after its withdrawal went out
+    const src = mut("                    winHeld = null;                       // WIN-SHOW-1b: a withdrawal went out with this approval — never reused\n", "");
+    const snap = await c.provider.send("evm_snapshot", []);
+    await c.provider.send("evm_increaseTime", [86401]); await c.provider.send("evm_mine", []);   // O1 past its 24 hours
+    const shift = 86401 * 1000;
+    const h = await visit(c, P.O1, { cumulative: 400n * DEC, dashSrc: src, svcOpts: { shiftMs: shift } });
+    await press(h); h.w.document.getElementById("ov-confirm-go").click();
+    await H.until(async () => (await c.desk.redeemed(P.O1.address)) === 400n * DEC, 30000, "the second withdrawal").catch(() => {});
+    await c.provider.send("evm_increaseTime", [86401]); await c.provider.send("evm_mine", []);
+    h.w.DYDash._refresh(); await liveAgain(h);
     await press(h);
-    h.w.document.getElementById("ov-confirm-cancel").click(); await H.sleep(500);
+    ok("B4a · reuse after a withdrawal was sent: the next press reuses the spent approval with no new signature (H4 bites)", signs(h) === 1 && asked(h) === 1, "signs " + signs(h) + " asked " + asked(h));
+    H.teardown(h);
+    await c.provider.send("evm_revert", [snap]);
+  }
+  {
+    // B4b · reuse across two wallets: the wallet/network key ignored
+    const h = await visit(c, P.O2, { cumulative: 300n * DEC, dashSrc: mut("if (winHeld && (winHeld.key !== walletKey() || Date.now()", "if (winHeld && (Date.now()") });
+    await press(h); await cancelConfirm(h);
+    h.eth.__switchTo(P.N);
+    await H.until(() => /^—\s*DYC/.test(T(h.w, ".win-amt")) && resting(h.w), 20000, "the other wallet's card").catch(() => {});
     await press(h);
-    ok("B4 · an approval reused without a fresh signature: the second press reaches the confirm with ONE signature in all (R3's \"a NEW signature\" bites)",
-       confirmOpen(h.w) && prompts(h).filter((m) => m === "personal_sign").length === 1);
+    ok("B4b · reuse across two wallets: the other wallet gets the first wallet's approval with no signature of its own (H5 bites)", signs(h) === 1 && asked(h) === 1);
+    H.teardown(h);
+  }
+  {
+    // B4c · the service asked twice within a minute after a cancel: nothing kept
+    const h = await visit(c, P.O2, { cumulative: 300n * DEC, dashSrc: mut("    if (held) { winCoupon = held.coupon; winView = held.view; winBusy = true; renderWinnings(); actWinningsRedeem(); return; }\n", "") });
+    await press(h); await cancelConfirm(h);
+    await press(h);
+    ok("B4c · nothing kept: after a cancel the service is asked again within the minute (" + asked(h) + " requests) (H1 bites)", asked(h) === 2);
     H.teardown(h);
   }
   {

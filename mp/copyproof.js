@@ -832,6 +832,9 @@ ok("SR3 · the purchase's fresh read is wired at every DYC entry point (approve 
   ok("WS4 · the retired red line is gone from dashboard.js", DASH.indexOf('"Cash-out is closed for now') < 0);
   ok("WS9 · the Withdraw confirm carries no raw wei line (wording round 2026-12-02); the shared title stays \"⚠ Transaction failed\" for every other flow",
      DASH.indexOf('confirmStep("Withdraw", sentence, "")') >= 0 && DASH.indexOf("raw in: winnings") < 0 && DASH.indexOf('var FAIL_TITLE = "⚠ Transaction failed";') >= 0);
+  ok("WS10 · WIN-SHOW-1b: the too-soon countdown's two lines, in §18 and in dashboard.js",
+     WS_DOC.indexOf("- One moment. You can try again in {m:ss}.") >= 0 && WS_DOC.indexOf("- Try again in {m:ss}") >= 0
+     && DASH.indexOf('function W_WAIT(t) { return "One moment. You can try again in " + t + "."; }') >= 0 && DASH.indexOf('function W_WAIT_BTN(t) { return "Try again in " + t; }') >= 0);
   ok("WS5 · ONE button (owner ruling 22:38): no \"Request approval\" button and no win-coupon id left in dashboard.js", DASH.indexOf("Request approval") < 0 && DASH.indexOf("win-coupon") < 0);
 }
 

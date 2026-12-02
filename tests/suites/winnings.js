@@ -94,8 +94,12 @@ async function run() {
     // THE ORDER IS THE SAFETY, NOW INSIDE ONE PRESS: no transaction is reachable without THIS press's approval.
     const before = await c.desk.redeemed(c.player.address);
     const dashSrc = fs.readFileSync(path.join(SITE, "js/dashboard.js"), "utf8");
-    ok("L3a · the press drops any earlier approval before asking for a fresh one",
-       /winCoupon = null; winView = null;\s+\/\/ a FRESH approval, every press/.test(dashSrc));
+    // WIN-SHOW-1b (owner 2026-12-02): the press reuses the approval this visit holds — only for the same wallet and network,
+    // under its age, and never one a withdrawal was sent with — and otherwise asks afresh.
+    ok("L3a · the press reuses only the approval held for this wallet and network, under its age, never after its withdrawal was sent; otherwise it asks afresh",
+       /if \(winHeld && \(winHeld\.key !== walletKey\(\) \|\| Date\.now\(\) - winHeld\.at >= winHoldMs\(\)\)\) winHeld = null;/.test(dashSrc)
+       && /var held = winHeldValid\(\);\s+if \(held\) \{ winCoupon = held\.coupon;/.test(dashSrc)
+       && /winHeld = null;\s+\/\/ WIN-SHOW-1b: a withdrawal went out with this approval — never reused/.test(dashSrc));
     ok("L3b · CEREMONY ORDER — nothing has moved on chain before the press", (await c.desk.redeemed(c.player.address)) === before);
     ok("L3c · the withdrawal is reached only through the approval this press fetched",
        /actWinningsCoupon\(\)\.then\(function \(got\) \{ if \(got\) actWinningsRedeem\(\); \}\);/.test(dashSrc));
@@ -246,7 +250,7 @@ async function run() {
     ok("X3 · the coupon POST sends nonce + signature and nothing else",
        /JSON\.stringify\(\{ nonce: ch\.nonce, signature: sig \}\)/.test(dash));
     ok("X4 · STAMPS BUMPED — dashboard.js, dashboard.css and mf-config.js all carry their current ?v= (WINNINGS-5 switch-on)",
-       /js\/dashboard\.js\?v=mf57/.test(html) && /css\/dashboard\.css\?v=mf9/.test(html) && /mf-config\.js\?v=mf16/.test(html));
+       /js\/dashboard\.js\?v=mf58/.test(html) && /css\/dashboard\.css\?v=mf9/.test(html) && /mf-config\.js\?v=mf16/.test(html));
     // WINNINGS-5 (2026-10-10): the desk is LIVE. The shipped config now carries the real desk and the live bot — and
     // nothing else: a typo here would point every player's withdrawal at the wrong contract or service.
     ok("X5 · the shipped config carries the LIVE desk and the live bot (WINNINGS-5 switch-on)",

@@ -263,6 +263,12 @@ window.DYDash = (function () {
   var W_DECLINED_SIG = "You declined the signature in your wallet. Nothing was sent.";
   var W_DECLINED_TX = "You declined the transaction in your wallet. Nothing was sent.";
   function winFail(msg) { failBox(msg, W_NOTHING_SENT); }                                         // the Withdraw card, nothing sent
+  // WIN-SHOW-1b (owner, 2026-12-02) — the service allows one approval per wallet per minute (RATE_LIMITED). The card keeps
+  // the last approval it was given (this page visit only) and reuses it; if refused as too soon anyway, it counts down.
+  function W_WAIT(t) { return "One moment. You can try again in " + t + "."; }
+  function W_WAIT_BTN(t) { return "Try again in " + t; }
+  function winHoldMs() { var t = Number(ov().winHoldMs); return t > 0 ? t : 10 * 60 * 1000; }   // reuse an approval up to 10 min
+  function winWaitMs() { var t = Number(ov().winWaitMs); return t > 0 ? t : 60 * 1000; }        // the service's one-per-minute
   var W_WON_NOTE = "Press Withdraw as USDT to see exactly what you can withdraw today. Nothing moves until you confirm.";
   // WINNINGS-INSTANT-1 (owner rulings 2026-10-30, D8 — approved word for word; pinned by mp/copyproof.js). The cap is the
   // bot's setting (WINNINGS_DAILY_CAP_USD), read from /winnings/policy — never a number written into this page.
@@ -1974,11 +1980,12 @@ window.DYDash = (function () {
     }
 
     // WIN-SHOW-1 (owner ruling 2026-12-01 22:38) — ONE button. Pressing it asks the wallet for the free signature (a FRESH
-    // approval from the service, every press), shows what the service approved, asks for ONE confirm, then sends the
-    // withdrawal. Shut only while a press is running, the desk is paused, or the 24-hour wait is on.
+    // approval from the service — or reuses the one this visit holds, WIN-SHOW-1b), shows what the service approved, asks
+    // for ONE confirm, then sends the withdrawal. Shut while a press runs, the too-soon countdown runs, the desk is paused,
+    // or the 24-hour wait is on.
     h += "<div class='win-steps'>"
-      + "<button class='rite-btn' id='win-redeem'" + (winBusy || (data.win && data.win.paused) || winInCooldown() ? " disabled" : "") + ">"
-      + "Withdraw as USDT</button>"
+      + "<button class='rite-btn' id='win-redeem'" + (winBusy || winWaiting() || (data.win && data.win.paused) || winInCooldown() ? " disabled" : "") + ">"
+      + (winWaiting() ? esc(W_WAIT_BTN(winWaitLeft())) : "Withdraw as USDT") + "</button>"
       + "</div>"
       + "<p class='win-note'>" + esc(W_LEAD) + " " + esc(W_TREASURY) + "</p>"
       + "<p class='win-note'>" + esc(V_INVITE_NOTE) + "</p>"
@@ -1992,17 +1999,40 @@ window.DYDash = (function () {
   // STEP 1 — prove the wallet, then ask the service for a signed cumulative. Nothing but the signed challenge
   // leaves the page; the service decides the address by RECOVERING it, so nothing this page claims is trusted.
   // WIN-SHOW-1 — THE ONE BUTTON'S PRESS. The checks that need no wallet come first (paused, the 24-hour wait, POL for the
-  // fee); then the free signature for a FRESH approval (never one left from an earlier press); then the service's signed
-  // amounts on the card and ONE confirm; then the withdrawal. Whatever stops it — a refusal, nothing or too little
-  // approved, a declined signature or transaction, an unreachable service, Cancel — the card returns to its resting
-  // state (no approval held, the button live), so the next press starts cleanly.
+  // fee); then the approval — the one this visit holds (WIN-SHOW-1b: same wallet and network, under 10 minutes, no
+  // withdrawal sent with it), else the free signature for a fresh one; then the service's signed amounts on the card and
+  // ONE confirm; then the withdrawal. Whatever stops it — a refusal, nothing or too little approved, a declined signature
+  // or transaction, an unreachable service, Cancel — the card returns to its resting state (the button live).
   function winRest() { winCoupon = null; winBusy = false; renderWinnings(); }   // the service's held/cap view (a refusal carries it) stays on the card; a new press clears it
+  var winHeld = null;                 // { key, coupon, view, at } — the last approval the service gave, this page visit only
+  var winWaitUntil = 0, winWaitTimer = null;
+  function winHeldValid() {
+    if (winHeld && (winHeld.key !== walletKey() || Date.now() - winHeld.at >= winHoldMs())) winHeld = null;   // another wallet or network, or too old
+    return winHeld;
+  }
+  function winWaiting() { return winWaitUntil > Date.now(); }
+  function winWaitLeft() { var s = Math.max(0, Math.ceil((winWaitUntil - Date.now()) / 1000) - 1); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
+  function winWaitTick() {
+    var b = $("win-redeem"), m = $("ov-fail-msg");
+    if (!winWaiting()) { clearInterval(winWaitTimer); winWaitTimer = null; winWaitUntil = 0; renderWinnings(); return; }   // live again by itself
+    if (b) b.textContent = W_WAIT_BTN(winWaitLeft());
+    if (m && $("ov-fail").classList.contains("show") && m.textContent.indexOf("One moment.") === 0) m.textContent = W_WAIT(winWaitLeft());
+  }
+  function winStartWait() {
+    winWaitUntil = Date.now() + winWaitMs();
+    if (winWaitTimer) clearInterval(winWaitTimer);
+    winWaitTimer = setInterval(winWaitTick, 250);
+  }
   function actWithdraw() {
-    if (winBusy || !winSvcBase()) return;
+    if (winBusy || !winSvcBase() || winWaiting()) return;
     if (data.win && data.win.paused) { winFail(SVC_PLAIN.ISSUANCE_PAUSED); return; }
     if (winInCooldown()) { winFail(W_REOPENS(whenText(winReopensAt()))); return; }
     var pg = polGuard(); if (pg) { winFail(pg); return; }   // the withdrawal will need POL for its fee: say so before signing
-    winCoupon = null; winView = null;                        // a FRESH approval, every press
+    // WIN-SHOW-1b: reuse the approval this visit already holds (same wallet and network, under 10 minutes, no withdrawal
+    // sent with it) — no signature, no request to the service, straight to the same confirm. Otherwise ask afresh.
+    var held = winHeldValid();
+    if (held) { winCoupon = held.coupon; winView = held.view; winBusy = true; renderWinnings(); actWinningsRedeem(); return; }
+    winCoupon = null; winView = null;
     actWinningsCoupon().then(function (got) { if (got) actWinningsRedeem(); });
   }
 
@@ -2034,12 +2064,14 @@ window.DYDash = (function () {
         if (!res || res.refused) {
           // the SITE's ruled sentence wins for a known reason (rung 3 owns this copy); the service's own words
           // stand in only for a reason this page has never heard of
+          if (res && res.refused === "RATE_LIMITED") { winStartWait(); winFail(W_WAIT(winWaitLeft())); return done(); }   // WIN-SHOW-1b
           winFail(SVC_PLAIN[res && res.refused] || (res && res.sentence) || "Withdrawals are unavailable right now.");
           return done();
         }
         winCoupon = { coupon: res.coupon, signature: res.signature,
                       cumulativeWinningsWei: res.cumulativeWinningsWei, cumulativeInviteWei: res.cumulativeInviteWei || "0" };
         gotIt = true;
+        winHeld = { key: walletKey(), coupon: winCoupon, view: winView, at: Date.now() };   // WIN-SHOW-1b: kept for the next press
         return done();
       })
       .catch(function (e) {
@@ -2099,6 +2131,7 @@ window.DYDash = (function () {
                 return wd.redeem.staticCall.apply(wd.redeem, args).then(function () {
                   return wd.redeem.apply(wd, args.concat([gasOv(fo, GAS.winRedeem)])).then(function (tx) {
                     sentAny = true;
+                    winHeld = null;                       // WIN-SHOW-1b: a withdrawal went out with this approval — never reused
                     persistPending(tx.hash, "Cashed Out", W.state.address);
                     return tx.wait(WAIT_CONFIRMS, WAIT_TIMEOUT_MS).then(function (rc) {
                       redeemTx = tx.hash;
