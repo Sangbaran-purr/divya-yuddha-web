@@ -161,6 +161,10 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  /* PHONE-WIDTH-1 (2026-12-02): a grid item's automatic minimum is its min-content width, which here included the
+     Transaction Feed's table (588 px) — so on a phone the whole page grew past the screen and the fixed pop-ups sat
+     off-centre. With 0 the column is the screen's width and the table scrolls inside .tx-wrap, as that wrapper intends. */
+  min-width: 0;
 }
 @media (min-width: 1080px) {
   .dash-main {
