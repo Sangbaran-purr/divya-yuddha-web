@@ -186,8 +186,9 @@ async function run() {
   console.log("\n── O · the switch off: byte-identical to the committed sources ──");
   {
     const mf = fs.readFileSync(path.join(SITE, "mf-config.js"), "utf8"), blk = (mf.match(/lockers: \{[\s\S]*?\n  \},/) || [""])[0];
-    ok("O0 · the SHIPPED mf-config.js (phase 1 site stage 2): lockers on, the mainnet factory 0x210b8e2B…e45b, block 98,273,152 — and phase 2 off (buy false, no claim, no date)",
-       /on: true,/.test(blk) && /factory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(blk) && /deployBlock: 98273152,/.test(blk) && /buy: false,/.test(blk) && /claim: null,/.test(blk) && /buyFrom: null,/.test(blk), blk.slice(0, 300));
+    // VEST-100-1 PHASE 2 (runbook S7, 2026-12-03): the shipped config switches phase 2 on — the ToranaLockerClaim and THE DATE
+    ok("O0 · the SHIPPED mf-config.js (phase 2, S7): lockers on, the mainnet factory 0x210b8e2B…e45b, block 98,273,152 — and phase 2 on (buy true, the claim 0xd3287aF0…0831, \"3 December 2026\")",
+       /on: true,/.test(blk) && /factory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(blk) && /deployBlock: 98273152,/.test(blk) && /buy: true,/.test(blk) && /claim: "0xd3287aF09d2bAFc118abC97e4183043A9B770831",/.test(blk) && /buyFrom: "3 December 2026",/.test(blk), blk.slice(0, 300));
   }
   // PHASE 1 SITE STAGE 2 (2026-12-01): the shipped config is ON now; the first "off" variant is the switch set off explicitly
   const VARIANTS = [["the switch off (on:false, no factory)", { on: false, factory: null, deployBlock: null }], ["on:false with a factory", { on: false, factory: c.fAddr, deployBlock: 1 }], ["on:true with no factory", { on: true, factory: null, deployBlock: 1 }]];

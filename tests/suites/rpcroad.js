@@ -99,6 +99,10 @@ function bootConsole(c) {
     const src = /\bsrc="([^"?]+)/.exec(attrs);
     if (!src || /^https?:/.test(src[1])) return "";
     scripts.push(fs.readFileSync(path.join(SITE, src[1]), "utf8"));
+    // VEST-100-1 PHASE 2 (runbook S7, 2026-12-03): the SHIPPED admin-config.js names the mainnet ToranaLockerClaim and switches
+    // phase 2 on. Like every other mainnet address in the shipped config it is a fixture this harness replaces: the console
+    // built here runs with phase 2 OFF (no locker claim, the switch false) — this suite proves the read road, not the lockers.
+    if (src[1] === "admin-config.js") scripts.push("window.DY_ADMIN_CONFIG.contracts.toranaLockerClaim = null; window.DY_ADMIN_CONFIG.lockersBuy = false;");
     return "";
   });
   const dom = new JSDOM(markup, { url: "https://divyayuddha.games/admin.html", runScripts: "outside-only", virtualConsole: vc });

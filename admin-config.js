@@ -47,12 +47,13 @@ window.DY_ADMIN_CONFIG = {
     // VEST-100-1 part 3 — the 48h TimelockController, one of the addresses the Vested Drop panel refuses to drop to
     // (verbatim from the web3 repo's docs/MAINNET_STACK_2026-08-15.md, contract #1). Read only by that panel.
     timelock: "0xe684a6888F024C551DadEDAc193283174C2b828E",
-    // VEST-100-1 PHASE 2 — ToranaLockerClaim (the Torana panel's new claim with phase 2 on). NULL until the ceremony.
-    toranaLockerClaim: null,
+    // VEST-100-1 PHASE 2 — ToranaLockerClaim (the Torana panel's new claim with phase 2 on). Deployed 2026-12-03 by the master
+    // (Card C1, tx 0xf40657ea…be11, block 98,391,399); Sourcify exact_match; minter since Card M1 (tx 0xec048c4b…14e4).
+    toranaLockerClaim: "0xd3287aF09d2bAFc118abC97e4183043A9B770831",
   },
   // VEST-100-1 PHASE 2 — the admin pages' own switch for portal purchases into lockers (file only, no browser override).
   // Phase 2 admin code runs ONLY when this is true AND the LockerFactory AND the ToranaLockerClaim above are both named.
-  lockersBuy: false,
+  lockersBuy: true,
   // VEST-100-1 — the LockerFactory's birth block (its deploy transaction's block, 2026-12-01).
   lockerDeployBlock: 98273152,
 

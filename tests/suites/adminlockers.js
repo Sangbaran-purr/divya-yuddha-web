@@ -172,8 +172,12 @@ function patchOf(c, opts) {
   return function (A) {
     A.contracts.dycoinSale = c.addrs.sale; A.contracts.vestingVault = c.addrs.vault; A.contracts.holderStaking = null;
     A.contracts.accessNFT = c.nAddr; A.contracts.toranaClaim = c.oAddr; A.deployBlock = 1; A.lockerDeployBlock = c.deployBlock;
-    if (opts.claim !== undefined) A.contracts.toranaLockerClaim = opts.claim;
-    if (opts.buy !== undefined) A.lockersBuy = opts.buy;
+    // VEST-100-1 PHASE 2 (runbook S7, 2026-12-03): the SHIPPED admin-config.js names the mainnet ToranaLockerClaim and switches
+    // phase 2 on. Like every other mainnet address in the shipped config it is a fixture this harness replaces: a page built here
+    // gets phase 2 OFF (no claim, the switch false) unless the test names its own — and `absent` removes both keys outright.
+    if (opts.absent) { delete A.contracts.toranaLockerClaim; delete A.lockersBuy; return; }
+    A.contracts.toranaLockerClaim = opts.claim !== undefined ? opts.claim : null;
+    A.lockersBuy = opts.buy !== undefined ? opts.buy : false;
   };
 }
 async function findTorana(h) {
@@ -240,7 +244,8 @@ async function run() {
   console.log("\n── AS · the three states ──");
   // PHASE 1 SITE STAGE 1 (2026-12-01): the shipped admin-config.js names the mainnet factory; "everything off" (AS1, AS2) is the
   // factory switched OFF (null) on both sides — the committed page vs the working code
-  ok("AS0 · the shipped admin-config.js names the mainnet factory (phase 1 stage 1), no locker claim, and its phase-2 switch is off", /lockerFactory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(READ("admin-config.js")) && /toranaLockerClaim: null,/.test(READ("admin-config.js")) && /lockersBuy: false,/.test(READ("admin-config.js")));
+  // VEST-100-1 PHASE 2 (runbook S7, 2026-12-03): the shipped admin-config.js names the ToranaLockerClaim and switches phase 2 on
+  ok("AS0 · the shipped admin-config.js names the mainnet factory, the ToranaLockerClaim 0xd3287aF0…0831, and its phase-2 switch is on (S7)", /lockerFactory: "0x210b8e2B763Cda120e00D0ec527b183c00b1e45b",/.test(READ("admin-config.js")) && /toranaLockerClaim: "0xd3287aF09d2bAFc118abC97e4183043A9B770831",/.test(READ("admin-config.js")) && /lockersBuy: true,/.test(READ("admin-config.js")));
   // the chain reads are compared as a sorted list: every read, each the same number of times. Their ORDER is not compared —
   // the committed page sends some reads together (e.g. AccessNFT.owner() beside eth_blockNumber) and the order they reach the
   // chain is a race (measured: 1 run in 7, the committed page vs the off page, the same reads in a different order).
@@ -254,7 +259,7 @@ async function run() {
     const off2 = await visitAdmin(c, wallet, { factory: null, patch: patchOf(c, { claim: c.cAddr, buy: true }) }); H.teardown(off2.h);
     ok("AS2 · phase 2 asked for with no factory named, " + who + ": still the committed page", sameSnap(base.snap, off2.snap), why(base.snap, off2.snap));
   }
-  const P1V = [["lockersBuy false", { claim: c.cAddr, buy: false }], ["no locker claim", { claim: null, buy: true }], ["lockersBuy not exactly true", { claim: c.cAddr, buy: "true" }], ["the keys absent", {}]];
+  const P1V = [["lockersBuy false", { claim: c.cAddr, buy: false }], ["no locker claim", { claim: null, buy: true }], ["lockersBuy not exactly true", { claim: c.cAddr, buy: "true" }], ["the keys absent", { absent: true }]];
   {
     const base = await visitAdmin(c, OWNER, Object.assign({}, OLD, { factory: c.fAddr, patch: patchOf(c, {}) })); H.teardown(base.h);
     const r = [];

@@ -67,9 +67,12 @@ window.DY_MF_CONFIG = {
     // VEST-100-1 PHASE 2 — PORTAL PURCHASES INTO LOCKERS. Its own switch, OFF by default. Phase 2 runs ONLY when phase 1 is
     // on (above) AND `buy` is true AND `claim` (the ToranaLockerClaim address) AND `buyFrom` (the go-live date, as it is to
     // be written on the pages, e.g. "1 December 2026") are both set. Anything less: portal buying exactly as today (15/85).
-    buy: false,
-    claim: null,
-    buyFrom: null,
+    // PHASE 2 (runbook S7, 2026-12-03): ON. The ToranaLockerClaim was deployed by the master (Card C1, tx 0xf40657ea…be11,
+    // block 98,391,399); Sourcify exact_match; minter since Card M1 (tx 0xec048c4b…14e4); dy-rpc serves it (886816a).
+    // Switching back: `buy: false` (portal buying returns to 15/85 — which only works with Rollback B, runbook §7).
+    buy: true,
+    claim: "0xd3287aF09d2bAFc118abC97e4183043A9B770831",
+    buyFrom: "3 December 2026",
   },
 
   // ── Polygon mainnet read endpoint ──
