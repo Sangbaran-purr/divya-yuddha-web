@@ -62,12 +62,29 @@
                                  // is never dressed as an empty wallet. `liquid` itself keeps its busy-sentinel meaning.
 
   // ── ETHERS + the site read provider (for the gate + liquid reads) ─────────
+  // HALL-WALKOVER-1 (round 3, fix b) — ethers ONCE. The page's shared loader (DYWallet.loadEthers) first; if it is absent or
+  //   its download failed, the Hall's own loader — single-flight (never two script tags in flight) and cleared on error, so a
+  //   failed download can be tried again without reloading the page.
+  var hallEthersPromise = null;
+  function hallLoadEthers() {
+    if (window.ethers) return Promise.resolve(window.ethers);
+    if (hallEthersPromise) return hallEthersPromise;
+    hallEthersPromise = new Promise(function (res, rej) {
+      var s = document.createElement("script"); s.src = (CFG.ethers && CFG.ethers.cdn) || "https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js";
+      s.onload = function () { if (window.ethers) res(window.ethers); else { hallEthersPromise = null; rej(new Error("ethers failed")); } };
+      s.onerror = function () { hallEthersPromise = null; if (s.parentNode) s.parentNode.removeChild(s); rej(new Error("ethers failed")); };
+      document.head.appendChild(s);
+    });
+    return hallEthersPromise;
+  }
   function loadEthers() {
     if (window.ethers) return Promise.resolve(window.ethers);
-    return new Promise(function (res, rej) {
-      var s = document.createElement("script"); s.src = (CFG.ethers && CFG.ethers.cdn) || "https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js";
-      s.onload = function () { res(window.ethers); }; s.onerror = function () { rej(new Error("ethers failed")); }; document.head.appendChild(s);
-    });
+    var W = window.DYWallet;
+    if (W && W.loadEthers) {
+      var shared; try { shared = W.loadEthers(); } catch (e) { shared = null; }
+      if (shared && shared.then) return shared.then(function (e) { return e || window.ethers || hallLoadEthers(); }, function () { return hallLoadEthers(); });
+    }
+    return hallLoadEthers();
   }
   // ── S-HALL-FREE-1 (R1/R2) — THE ENGINE, LAZILY, AND ONLY IF IT IS THE RIGHT ONE ─────────────────────────────
   //  The Hall plays the STAKED road redacted: the server sends views, the client renders them, no engine needed.
@@ -1664,7 +1681,9 @@
   }
   function syncFrameHost() {
     var host = $("hall-frame-host");
-    if (!(matchView && isFrameMatch(matchView))) {
+    // HALL-WALKOVER-1 (round 3, fix c) — a match that ended before BOTH players finished the mulligan has no result face in
+    //   the frame (the game's mulligan overlay sits above it): the frame is hidden, still loaded, and the strip stands alone.
+    if (!(matchView && isFrameMatch(matchView)) || (matchView.outcome && !(matchView.myMulliganed && matchView.oppMulliganed))) {
       //  S-HALL-STAKED-1 — ONLY A DIFFERENT MATCH TAKES THE FRAME DOWN. Two instants have no match on screen while one
       //  is very much alive: the staked deal reaches the host through the relay BEFORE matchclient pushes the view that
       //  makes it the match on screen (measured: the staked frame never mounted at all), and a dropped socket re-auths

@@ -12,6 +12,8 @@
 //   W7 the limit reached (R5): "You left the match more than 3 times - …"
 //   W8 the lobby bar (R9): a second window is told it is seated, the doors are shut, Return moves the seat here
 //   W9 the #35 replay: the survivor's page refreshes during the opponent's absence and still gets the win — nothing pressed
+//   W10 (round 3, fix a) the keeper's 10-minute fallback counts from the FIRST time this browser saw the pot: a reload and a
+//      re-delivery at sign-in keep the stored time; 10 minutes after it the collect button is back (+ the planted bug)
 //   B1 planted bug: the client's clock trusted over the server's (the countdown drawn from the server's absolute deadline)
 const path = require("path"), fs = require("fs"), os = require("os");
 const { ethers } = require("ethers"); const WS = require("ws");
@@ -265,6 +267,67 @@ async function main() {
     await H.until(() => body(A2.w).indexOf(paidWin(19)) >= 0, 25000, "paid on the refreshed page");
     ok("W9 · the keeper pays 2 minutes after signing and the refreshed page says \"" + paidWin(19) + "\"", (await stateOf(m.eid)) === 3 && body(A2.w).indexOf(paidWin(19)) >= 0);
     H.teardown(A2); H.teardown(m.B);
+  }
+
+  // ═══ W10 — the keeper's fallback counts from the FIRST time this browser saw the pot (round 3, fix a) ═══
+  console.log("\n── W10 · the 10-minute fallback: a reload and a re-delivery keep the first-seen time ──");
+  {
+    step("W10");
+    const m = await stakedMatch(P.p1, P.p2);
+    gone(m.B);
+    await H.until(() => body(m.A.w).indexOf(payingWin(19)) >= 0, ABS + 8000, "W10 the paying strip");   // the keeper is NOT ticked: it is down
+    const KEY = "dy_mp_slip_" + m.eid;
+    const first = JSON.parse(m.A.w.localStorage.getItem(KEY) || "null");
+    const at0 = first && first.at;
+    // a page whose clock reads `at0 + offset` from its first instant (patched before any socket frame can arrive)
+    async function pageAt(offsetMs, srcDir) {
+      const h = await H.hall(url, escAddr, dycAddr, P.p1, provider, Object.assign({ ls: { "dyhall::wireReadyMs": "400", [KEY]: JSON.stringify(first) } }, srcDir ? { srcDir: srcDir } : {}));
+      const real = h.w.Date.now.bind(h.w.Date), d0 = real();
+      h.w.Date.now = () => at0 + offsetMs + (real() - d0);
+      await H.until(() => st(h.w).signedInAs && st(h.w).feedState === "live", 20000, "W10 hall live");
+      return h;
+    }
+    // a RE-DELIVERY, made certain: the hub tells an address about an owed pot once per process, so each page asks the hub
+    //   for the slip itself (its own "get-slip" request, on the page's own signed-in socket) — the hub's answer reaches the
+    //   page's real matchclient exactly as any re-delivery does; the frames are counted as they arrive
+    async function redeliver(h) {
+      const sk = h.sockets.filter((x) => x.readyState === 1).pop();
+      if (!sk) throw new Error("W10: no open socket");
+      let n = 0; sk.on("message", (d) => { try { const j = JSON.parse(String(d)); if (j.type === "settlement" && String(j.escrowMatchId) === String(m.eid)) n++; } catch (e) {} });
+      sk.send(JSON.stringify({ type: "get-slip", escrowMatchId: String(m.eid) }));
+      await H.until(() => n > 0, 10000, "W10 the slip re-delivered");
+      await H.sleep(400);
+      return n;
+    }
+    H.teardown(m.A);
+    const R = await pageAt(9 * 60000);                                   // the page reloads 9 minutes later and signs in again
+    const n1 = await redeliver(R);
+    const kept = JSON.parse(R.w.localStorage.getItem(KEY) || "null");
+    ok("W10 · a reload and a re-delivery 9 minutes later keep the first-seen time (" + (kept && kept.at) + " = " + at0 + ", " + n1 + " delivery) — still \"nothing to press\", no button",
+       !!at0 && n1 >= 1 && !!kept && kept.at === at0 && !kept.settled && body(R.w).indexOf(payingWin(19)) >= 0 && !R.w.document.querySelector("[data-settle]"), JSON.stringify(kept && { at: kept.at, settled: kept.settled }));
+    H.teardown(R);
+    // 10 minutes after the FIRST sighting the page reloads once more and the sign-in delivers the pot again — the button is back
+    const R2 = await pageAt(10 * 60000 + 15000);
+    const n2 = await redeliver(R2);
+    await H.until(() => R2.w.document.querySelector("[data-settle]"), 10000, "W10 the collect button back");
+    const again = JSON.parse(R2.w.localStorage.getItem(KEY) || "null");
+    ok("W10 · 10 minutes after it was first seen, re-delivered moments ago (" + n2 + "), the COLLECT button is back (the keeper is down) and the time is still the first",
+       !!R2.w.document.querySelector("[data-settle]") && n2 >= 1 && !!again && again.at === at0, JSON.stringify(again && { at: again.at }));
+    H.teardown(R2);
+    // PLANTED BUG — the old line: only a SETTLED record kept its time, so the re-delivery restarts the 10 minutes
+    const MC = fs.readFileSync(path.join(H.SITE, "mp/matchclient.js"), "utf8");
+    const fixLine = "if (had) { if (had.at) rec.at = had.at; if (had.settled) { rec.settled = true; rec.terminalState = had.terminalState; } }";
+    if (MC.indexOf(fixLine) < 0) throw new Error("the planted bug's anchor is gone");
+    const pre = path.join(os.tmpdir(), "dy_hallwalk_w10_" + process.pid, "mp"); fs.mkdirSync(pre, { recursive: true });
+    fs.writeFileSync(path.join(pre, "matchclient.js"), MC.replace(fixLine, "if (had && had.settled) { rec.settled = true; rec.terminalState = had.terminalState; rec.at = had.at || rec.at; }"));
+    fs.writeFileSync(path.join(pre, "hall.js"), fs.readFileSync(path.join(H.SITE, "mp/hall.js"), "utf8"));
+    const Bug = await pageAt(9 * 60000, path.dirname(pre));
+    const n3 = await redeliver(Bug);
+    const moved = JSON.parse(Bug.w.localStorage.getItem(KEY) || "null");
+    ok("W10 · PLANTED BUG — with the old line the re-delivery restarts the clock (the stored time moved " + (moved ? Math.round((moved.at - at0) / 1000) : "?") + " s): the first W10 check bites",
+       n3 >= 1 && !!moved && moved.at !== at0);
+    H.teardown(Bug); H.teardown(m.B);
+    const rec = lastFor(m.eid); clock = Date.parse(rec.ts) + 121000; await kp.tick();   // the keeper pays it after all (the next road starts clean)
   }
 
   // ═══ S4 + B1 — the countdown is the SERVER's; a page with a wrong clock still shows the truth ═══

@@ -292,7 +292,9 @@
           walkover: !!m.walkover, why: m.why || null, keeperPays: !!m.keeperPays };   // HALL-WALKOVER-1 — the keeper casts it (the player has nothing to press)
         // HALL-WALKOVER-1 (S2) — the server may hand a slip again (at a sign-in, after a restart): a record already marked
         //   settled in this browser stays settled — a delivery never re-opens a paid pot.
-        try { var had = typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(slipKey(m.escrowMatchId)) || "null") : null; if (had && had.settled) { rec.settled = true; rec.terminalState = had.terminalState; rec.at = had.at || rec.at; } } catch (e) {}
+        // HALL-WALKOVER-1 (round 3, fix a) — the FIRST time this browser saw this pot is kept: a re-delivery (a reload, a
+        //   new sign-in, a re-auth) never restarts the keeper's 10-minute fallback. Settled or not, a stored record keeps its `at`.
+        try { var had = typeof localStorage !== "undefined" ? JSON.parse(localStorage.getItem(slipKey(m.escrowMatchId)) || "null") : null; if (had) { if (had.at) rec.at = had.at; if (had.settled) { rec.settled = true; rec.terminalState = had.terminalState; } } } catch (e) {}
         clock = null; vanish = null;
         persistSlip(rec);
         fileSlip(rec);

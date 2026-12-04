@@ -8,6 +8,9 @@
 //      keeper pays it, A's browser says paid → B's browser, reopened, shows B's loss
 //   C2 free: the same road, a free table — A's browser shows the win, B's the loss
 //   C3 the #35 road in real browsers: A's page reloads during B's absence and still gets the win, nothing pressed
+//   round 3 — (c) a walkover DURING THE MULLIGAN: the battle frame is hidden (still loaded), the strip stands alone;
+//      (b) ethers is added ONCE (sign-in, a staked match, the keeper watch), and a first download that fails is retried
+//      without a reload (exactly one download succeeds)
 // With DY_HW_SHOTS=<dir> it also writes the phone (390) and desktop (1280) pictures of every screen.
 const path = require("path"), fs = require("fs"), os = require("os"), http = require("http");
 const { spawn } = require("child_process");
@@ -84,7 +87,8 @@ async function main() {
   const ETHERS = fs.readFileSync(path.join(H.SITE, "tests", "node_modules", "ethers", "dist", "ethers.umd.min.js"));
   const rpcPort = new URL(RPC).port;
 
-  async function browser(label, addr) {
+  async function browser(label, addr, bopts) {
+    bopts = bopts || {}; const ethersNet = { failed: 0, served: 0 };
     const prof = fs.mkdtempSync(path.join(os.tmpdir(), "dy-hw2-" + label + "-"));
     const port = 9300 + Math.floor(Math.random() * 600);
     const ch = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-first-run", "--remote-debugging-port=" + port, "--user-data-dir=" + prof, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
@@ -101,7 +105,11 @@ async function main() {
       if (j.method !== "Fetch.requestPaused") return;
       const q = j.params.request, rid = j.params.requestId, u = new URL(q.url);
       if (u.hostname === "127.0.0.1") return send("Fetch.continueRequest", { requestId: rid });
-      if (/ethers@6\.\d+\.\d+\/dist\/ethers\.umd\.min\.js/.test(q.url)) return send("Fetch.fulfillRequest", { requestId: rid, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/javascript" }], body: ETHERS.toString("base64") });
+      if (/ethers@6\.\d+\.\d+\/dist\/ethers\.umd\.min\.js/.test(q.url)) {
+        if (bopts.failEthersOnce && !ethersNet.failed) { ethersNet.failed++; return send("Fetch.failRequest", { requestId: rid, errorReason: "ConnectionFailed" }); }   // round 3 (b): the first download fails
+        ethersNet.served++;
+        return send("Fetch.fulfillRequest", { requestId: rid, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "text/javascript" }], body: ETHERS.toString("base64") });
+      }
       return send("Fetch.failRequest", { requestId: rid, errorReason: "BlockedByClient" });   // nothing leaves the machine
     });
     await send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }); await send("Page.enable"); await send("Runtime.enable");
@@ -121,7 +129,7 @@ async function main() {
     const size = async (w) => send("Emulation.setDeviceMetricsOverride", { width: w, height: w < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: w < 600 });
     await size(390);
     const api = {
-      label, addr, errs, ev, size,
+      label, addr, errs, ev, size, ethersNet,
       open: async () => { await send("Page.navigate", { url: HALL + "?r=" + Date.now() }); },
       leave: async () => { await send("Page.navigate", { url: "about:blank" }); },   // the page goes away: its socket closes
       text: () => ev("(document.getElementById('hall-root')||document.body).textContent.replace(/\\s+/g,' ')"),
@@ -196,15 +204,28 @@ async function main() {
     await B.shot("03_back_in_time");
     await sleep(1500);
     STEP = "C1 walkover";
+    const phaseBefore = await A.ev("window.DYHall._state().matchView && window.DYHall._state().matchView.phase");   // nobody has pressed the mulligan
     await B.leave();
     const win = await A.until(async () => { const x = await A.text(); return x.indexOf(WO_WIN) >= 0 && x.indexOf(payingWin) >= 0 ? x : null; }, ABS + 15000, "A's walkover");
     ok("C1 · the walkover REACHES A's browser: \"" + WO_WIN + "\" + \"" + payingWin + "\" — no button", !!win && !(await A.ev("!!document.querySelector('[data-settle]')")));
     await A.shot("04_walkover_winner_paying");
+    // round 3 (c) — the walkover came during the mulligan: the game's own result face cannot show (its mulligan overlay sits
+    //   above it), so the Hall hides the frame — still loaded — and its strip stands alone
+    const fc = await A.ev(`(()=>{const h=document.getElementById("hall-frame-host"),fr=h&&h.querySelector("iframe.hall-frame");
+      return {hidden:!!h&&h.hidden,loaded:!!fr&&!!fr.getAttribute("src"),rects:fr?fr.getClientRects().length:-1,leave:!!document.querySelector(".hall-frame-settle [data-leave]"),
+        live:document.documentElement.classList.contains("hall-match-live"),strip:(document.querySelector(".hall-frame-settle")||{}).textContent||""};})()`);
+    ok("C1 · (round 3, c) the walkover came during the mulligan (" + phaseBefore + "): A's battle frame is hidden but still loaded, and the strip — the win and \"back to the Hall\" — stands alone",
+       phaseBefore === "mulligan" && fc.hidden && fc.loaded && fc.leave && fc.strip.indexOf(WO_WIN) >= 0, JSON.stringify(fc));
+    ok("C1 · (round 3, c) nothing of the game's mulligan shows under the strip: the frame takes no space on the screen and the Hall's own screen is back",
+       fc.rects === 0 && !fc.live, JSON.stringify(fc));
     const rec = lastFor(t.escrowMatchId);
     clock = Date.parse(rec.ts) + 121000; await kp.tick();
     ok("C1 · the keeper settled it 2 minutes after signing (escrow SETTLED)", (await stateOf(t.escrowMatchId)) === 3);
     await A.until(async () => (await A.text()).indexOf(paidWin) >= 0, 30000, "A's paid line");
     ok("C1 · A's browser turns to \"" + paidWin + "\" by itself", true);
+    const ethersTags = await A.ev("document.querySelectorAll('script[src*=\"ethers\"]').length");
+    ok("C1 · (round 3, b) ethers was added ONCE on A's page — after the sign-in, a staked match and the keeper watch (" + ethersTags + " script, " + A.ethersNet.served + " download)",
+       ethersTags === 1 && A.ethersNet.served === 1, JSON.stringify({ tags: ethersTags, net: A.ethersNet }));
     await A.shot("05_walkover_winner_paid");
     STEP = "C1 loser";
     await B.open();
@@ -250,6 +271,19 @@ async function main() {
     const fl = await B.until(async () => { const x = await B.text(); return x.indexOf(WO_LOSE) >= 0 ? x : null; }, 30000, "B's free loss");
     ok("C2 · B's browser, reopened, shows the loss: \"" + WO_LOSE + "\"", !!fl);
     await B.shot("09_free_walkover_loser");
+
+    // ═══ round 3 (b) — the first ethers download fails; the Hall tries again without a reload ═══
+    console.log("\n── round 3 (b) · the first ethers download fails: the Hall reads again, no reload ──");
+    STEP = "ethers retry";
+    const E = await browser("E", C_ADDR, { failEthersOnce: true });
+    try {
+      await enter(E);                                            // the Hall's feed and its reads need ethers: live = a later read succeeded
+      await sleep(1500);
+      const er = await E.ev("({ethers:!!(window.ethers&&window.ethers.Contract),tags:document.querySelectorAll('script[src*=\"ethers\"]').length,nav:performance.getEntriesByType('navigation').length})");
+      const mineE = E.errs.filter((e) => /\/mp\/(hall|matchclient)\.(js|html)/.test(e.url));
+      ok("round 3 (b) · the first ethers download failed, the Hall went live on the SAME page (no reload) — one download failed, exactly one succeeded, ethers is there, the Hall threw nothing",
+         E.ethersNet.failed === 1 && E.ethersNet.served === 1 && er.ethers && er.nav === 1 && mineE.length === 0, JSON.stringify({ net: E.ethersNet, page: er, errs: mineE.slice(0, 2) }));
+    } finally { E.close(); }
 
     // ═══ pictures only: the DRAW, the limit, the lobby bar ═══
     if (SHOTS) {
