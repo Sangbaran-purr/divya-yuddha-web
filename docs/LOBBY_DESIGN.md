@@ -660,3 +660,48 @@ the doors shut while the player is seated:
 - Your match moved to your other window.
 - You were away too long. The result will show here as soon as it is decided.
 
+
+## AMENDMENT 2026-12-06 (HALL-CARDS-1) - A FORGE DECK AT A STAKED TABLE
+=====================================================
+Owner rulings Q1-Q11 (5 Dec 2026; Q11 = these words) and R1-R3 (6 Dec 2026);
+WORDING and LOOKS APPROVED by the owner (6 Dec 2026), with two picture fixes of
+6 Dec: the dropped-deck notice sits in the BOTTOM HALF of the match screen (below
+the mulligan's cards, its KEEP DESTINY button and the line under it, on the solid
+plate of the walkover line), and a Forge rule's reason shows with its first
+letter capitalised. Pinned by mp/copyproof.js (doc -> mp/hall.js).
+STAKED tables only (free tables are unchanged). A player with no sealed Forge
+deck for the chosen faction runs today's road exactly. With one, the Hall asks
+the match server to check the cards BEFORE any wallet call; the server answers
+with codes only and the Hall shows these words, in the sheet's own act slot (no
+new sheet, no new title). [Card] = the card's display name from the site
+registry. Every refusal offers the launch deck and a way out that locks nothing.
+Nothing about any deck is shown to the other player, and there is no "custom
+deck" mark anywhere.
+
+WHILE THE CARDS ARE CHECKED:
+- Checking your cards…
+
+A REFUSAL (each with the two buttons below):
+- This wallet doesn't hold [Card]. Play with the launch deck, or change your deck in the Forge.
+- [Card] can't go in a deck. Only wave cards bought from the Store or the card sale can be put in a deck. Cards earned in the game stay on hold.
+- [Card] is already in another match. Play with the launch deck, or wait for that match to end.
+- We couldn't check your cards just now. Play with the launch deck, or try again later.
+A Forge rule (size, a card listed twice, the faction, the composition): the
+Forge's own reason, its first letter capitalised, then:
+- [A deck needs exactly 22 cards] - fix it in the Forge, or play with the launch deck.
+The buttons:
+- Play the launch deck
+- Try again later
+"Play the launch deck" continues the ceremony with no deck; "Try again later"
+closes the sheet - nothing was asked of the wallet and nothing is locked.
+
+THE OPENER, when its cards fail after its stake is locked (Q3) - the sheet keeps
+the ruled 8d title, THE TABLE HAS NOT OPENED:
+- Your stake is locked, but your cards couldn't be confirmed. Open the table with the launch deck, or cancel and get your stake back.
+- Open the table with the launch deck
+- Cancel and get your stake back
+(the first re-opens the SAME escrow with no deck; the second is today's cancel road)
+
+THE SEAT THAT DROPS AT JOIN (Q1/Q2) - its own one line, during the dealing beat
+and the mulligan, in the bottom half of the screen; the other player is never told:
+- A card in your deck couldn't be confirmed, so you play the launch deck this match. Nothing else changes.

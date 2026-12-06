@@ -424,6 +424,45 @@ console.log("\n── SITE-AUDIT-1 · the false statements stay gone (every play
      MCSRC.indexOf("localDeadline: m.remainingMs != null ? Date.now() + Number(m.remainingMs) : m.deadline") >= 0 && /mmss\(lastView\.vanish\.localDeadline - Date\.now\(\)\)/.test(HALL) && !/localDeadline[^\n]*(outcome|winner)\s*=/.test(HALL + MCSRC));
 }
 
+// ═══ HALL-CARDS-1 (LOBBY_DESIGN amendment 2026-12-06) — a Forge deck at a staked table, doc → mp/hall.js ═══
+{
+  console.log("\n── HALL-CARDS-1 · a Forge deck at a staked table (LOBBY_DESIGN amendment 2026-12-06 → hall.js) ──");
+  const HC_DOC = (DOC.split("## AMENDMENT 2026-12-06 (HALL-CARDS-1)")[1] || "");
+  const inDoc = (line) => HC_DOC.split("\n").some((l) => l.replace(/^- /, "").trim() === line);
+  ok("HC0 · the amendment is recorded", HC_DOC.length > 0);
+  // fixed lines: verbatim in the doc and carried verbatim (a JSON string literal) by hall.js
+  for (const [tag, line] of [["HC1 checking", "Checking your cards…"], ["HC2 unchecked", "We couldn't check your cards just now. Play with the launch deck, or try again later."],
+    ["HC3 opener", "Your stake is locked, but your cards couldn't be confirmed. Open the table with the launch deck, or cancel and get your stake back."],
+    ["HC4 dropped", "A card in your deck couldn't be confirmed, so you play the launch deck this match. Nothing else changes."],
+    ["HC5 button launch", "Play the launch deck"], ["HC6 button later", "Try again later"],
+    ["HC7 button open launch", "Open the table with the launch deck"], ["HC8 button cancel", "Cancel and get your stake back"]]) {
+    ok(tag + " — in the amendment", inDoc(line), line);
+    ok(tag + " — carried verbatim by hall.js", HALL.indexOf(JSON.stringify(line)) >= 0, line);
+  }
+  // slotted lines: the doc's [Card] form, and the function that fills it
+  ok("HC9 not held — doc \"This wallet doesn't hold [Card]. …\" ↔ hall.js DECK_NOT_HELD",
+     inDoc("This wallet doesn't hold [Card]. Play with the launch deck, or change your deck in the Forge.") && HALL.indexOf('function DECK_NOT_HELD(card) { return "This wallet doesn\'t hold " + card + ". Play with the launch deck, or change your deck in the Forge."; }') >= 0);
+  ok("HC10 not bought — doc \"[Card] can't go in a deck. …\" ↔ hall.js DECK_NOT_BOUGHT",
+     inDoc("[Card] can't go in a deck. Only wave cards bought from the Store or the card sale can be put in a deck. Cards earned in the game stay on hold.") && HALL.indexOf('function DECK_NOT_BOUGHT(card) { return card + " can\'t go in a deck. Only wave cards bought from the Store or the card sale can be put in a deck. Cards earned in the game stay on hold."; }') >= 0);
+  ok("HC11 in use — doc \"[Card] is already in another match. …\" ↔ hall.js DECK_IN_USE",
+     inDoc("[Card] is already in another match. Play with the launch deck, or wait for that match to end.") && HALL.indexOf('function DECK_IN_USE(card) { return card + " is already in another match. Play with the launch deck, or wait for that match to end."; }') >= 0);
+  ok("HC12 a Forge rule — doc \"[A deck needs exactly 22 cards] - fix it in the Forge, …\" ↔ hall.js DECK_RULE_TAIL, first letter capitalised",
+     inDoc("[A deck needs exactly 22 cards] - fix it in the Forge, or play with the launch deck.") && HALL.indexOf('var DECK_RULE_TAIL = " - fix it in the Forge, or play with the launch deck.";') >= 0 &&
+     HALL.indexOf("return rr.charAt(0).toUpperCase() + rr.slice(1) + DECK_RULE_TAIL;") >= 0);
+  // the Forge's own reasons: the Hall's table equals the shared deck rules' strings (game/src/deckrules.js is not synced; the
+  // game copy's inlined block between the DECKRULES markers is the same function — read its reasons from there)
+  const GAME = fs.readFileSync(path.resolve(__dirname, "..", "game", "index.html"), "utf8");
+  const RULES = (GAME.split("DECKRULES:START")[1] || "").split("DECKRULES:END")[0];
+  const fr = (HALL.split("var FORGE_REASON = {")[1] || "").split("};")[0];
+  const keyed = (code, reason) => fr.indexOf(code + ": " + JSON.stringify(reason)) >= 0 || fr.indexOf(JSON.stringify(code) + ": " + JSON.stringify(reason)) >= 0;
+  const fixed = [["size", "a deck needs exactly 22 cards"], ["duplicate", "a card is listed twice"], ["faction", "unknown faction"], ["not-in-faction", "a card does not belong to this faction"]];
+  const comp = [["hero", 3, "heroes"], ["unit", 12, "units"], ["astra", 3, "astras"], ["mantra", 2, "mantras"], ["artifact", 2, "artifacts"]];
+  ok("HC13 · the Forge's reasons in hall.js are the shared deck rules' own strings (the game copy's inlined deckrules, by code)",
+     RULES.length > 0 && fixed.every((w) => RULES.indexOf("'" + w[1] + "'") >= 0 && RULES.indexOf("code:'" + w[0] + "'") >= 0 && keyed(w[0], w[1])) &&
+     RULES.indexOf("a deck needs exactly ${NEED[t]} ${PLURAL[t]}") >= 0 && RULES.indexOf("code:'composition-'+t") >= 0 &&
+     comp.every((c) => RULES.indexOf(c[0] + ":" + c[1]) >= 0 && RULES.indexOf(c[0] + ":'" + c[2] + "'") >= 0 && keyed("composition-" + c[0], "a deck needs exactly " + c[1] + " " + c[2])));
+}
+
 // ═══ SITE-AUDIT-1 batch 2 (LOBBY_DESIGN amendment 2026-10-11) — the Hall's plain words, structurally ═══
 console.log("\n── SITE-AUDIT-1 batch 2 · the Hall's plain words ──");
 ok("SB1 · the amendment is recorded", /AMENDMENT 2026-10-11 \(SITE-AUDIT-1 batch 2\) - THE REFUND IS A BUTTON; PLAIN WORDS/.test(DOC));

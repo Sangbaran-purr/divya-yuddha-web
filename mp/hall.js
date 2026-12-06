@@ -284,6 +284,7 @@
           if (awaiting.length === 1 && !openStrand) { raiseStrand(awaiting[0].slot, awaiting[0].rec.escrowMatchId, awaiting[0].rec.stake); }
           if (sheet) renderSheet();
         }
+        if (client && client.openRefused) onOpenRefused(client.openRefused());   // HALL-CARDS-1 (Q3) — the opener's check 2 said no
         // a friend "made" sheet shows the code once the new table arrives in the feed; refresh just that sheet.
         if (sheet && sheet.kind === "friend" && sheet.ctx && sheet.ctx.made) renderSheet();
         render();
@@ -584,17 +585,155 @@
   //  did not carry now returns false instead of looking delivered.
   function serverOpen(ctx, id, slot) {
     mergePendingSlot(slot, { step: "server", escrowMatchId: String(id) });
-    var delivered = !!(client && client.stakedOpen({ tier: ctx.tier, faction: ctx.faction, escrowMatchId: id, friend: !!ctx.friendAddr, stake: ctx.stakeWei }));
+    var rec = readPendingSlot(slot) || {};                 // HALL-CARDS-1 — a resumed open carries the journalled deck (check 2 re-reads it)
+    var deck = ctx.deck !== undefined ? ctx.deck : rec.deck, deckCheck = ctx.deckCheck !== undefined ? ctx.deckCheck : rec.deckCheck;
+    var delivered = !!(client && client.stakedOpen({ tier: ctx.tier, faction: ctx.faction, escrowMatchId: id, friend: !!ctx.friendAddr, stake: ctx.stakeWei, deck: deck || null, deckCheck: deckCheck || null }));
     if (delivered) armAckWatch(slot, ctx.stakeWei, id);
     else raiseStrand(slot, id, ctx.stakeWei);
     return delivered;
   }
 
+  // ── HALL-CARDS-1 stage 2 — A FORGE DECK AT A STAKED TABLE (owner rulings Q1–Q11, R1–R3) ─────────────────────────────
+  //  The sealed Forge deck for the chosen faction (the game writes it; the DYW-GATE shim namespaces it to dyw::dy_meta).
+  //  No deck → today's road exactly. With a deck: CHECK 1 (deck-check) runs BEFORE any wallet call, and the answer is
+  //  drawn in the sheet's own act slot. Every refusal offers the launch deck and a way out that locks nothing. The words
+  //  are the owner's, exact; the server sends codes only. Nothing here is ever shown to the other player.
+  var DECK_CHECKING = "Checking your cards…";
+  var DECK_UNCHECKED = "We couldn't check your cards just now. Play with the launch deck, or try again later.";
+  function DECK_NOT_HELD(card) { return "This wallet doesn't hold " + card + ". Play with the launch deck, or change your deck in the Forge."; }
+  function DECK_NOT_BOUGHT(card) { return card + " can't go in a deck. Only wave cards bought from the Store or the card sale can be put in a deck. Cards earned in the game stay on hold."; }
+  function DECK_IN_USE(card) { return card + " is already in another match. Play with the launch deck, or wait for that match to end."; }
+  var DECK_RULE_TAIL = " - fix it in the Forge, or play with the launch deck.";
+  var DECK_OPEN_REFUSED = "Your stake is locked, but your cards couldn't be confirmed. Open the table with the launch deck, or cancel and get your stake back.";
+  var DECK_DROPPED = "A card in your deck couldn't be confirmed, so you play the launch deck this match. Nothing else changes.";
+  var DECK_BTN_LAUNCH = "Play the launch deck", DECK_BTN_LATER = "Try again later";
+  var DECK_BTN_OPEN_LAUNCH = "Open the table with the launch deck", DECK_BTN_CANCEL = "Cancel and get your stake back";
+  //  the Forge's OWN reasons (src/deckrules.js, the one function the Forge and the server share), by the server's code
+  var FORGE_REASON = { size: "a deck needs exactly 22 cards", duplicate: "a card is listed twice", faction: "unknown faction", "not-in-faction": "a card does not belong to this faction",
+    "composition-hero": "a deck needs exactly 3 heroes", "composition-unit": "a deck needs exactly 12 units", "composition-astra": "a deck needs exactly 3 astras",
+    "composition-mantra": "a deck needs exactly 2 mantras", "composition-artifact": "a deck needs exactly 2 artifacts" };
+  function forgeDeck(faction) {
+    var raw = lsGet("dyw::dy_meta"); if (!raw || !faction) return null;
+    var M; try { M = JSON.parse(raw); } catch (e) { return null; }
+    var d = M && M.decks && M.decks[faction];
+    return Array.isArray(d) && d.length && d.every(function (x) { return typeof x === "string"; }) ? d.slice() : null;
+  }
+  //  {Card} — the server names a card by its ENGINE id; its display name is the site registry's. id → the engine's card
+  //  comes from the pinned engine copy (game/src/engine.js, hashed against its pin first, the ensureEngine law); the
+  //  registry row is found by faction + the card's art stem (the frame file's name part — the game's cardArtSrc rule:
+  //  the name with every non-alphanumeric removed), and its `name` is shown. Read once, on a refusal only.
+  var cardNamesPromise = null;
+  function cardNames() {
+    if (cardNamesPromise) return cardNamesPromise;
+    var base = "../game/src/";
+    cardNamesPromise = Promise.all([fetchText(base + "engine.js"), fetchText(base + "engine.sha256")]).then(function (out) {
+      var src = out[0], pin = String(out[1]).trim().split(/\s+/)[0];
+      return sha256Hex(src).then(function (got) {
+        if (got !== pin) throw new Error("engine drift");
+        var mod = { exports: {} }; new Function("module", "exports", src)(mod, mod.exports);
+        var D = mod.exports.DECKS || {}, reg = (window.DY_WAVE_REGISTRY && window.DY_WAVE_REGISTRY.byId) || {}, byStem = {}, out2 = {};
+        var stem = function (n) { return String(n || "").replace(/[^A-Za-z0-9]/g, ""); };
+        var byName = {};   // the fallback for a frame titled fuller than the card (the registry's own note: Ushas, Saranyu)
+        Object.keys(reg).forEach(function (k) { var r = reg[k]; if (!r || !r.name) return; byStem[r.faction + ":" + (r.art ? String(r.art).split("_")[2] : stem(r.name))] = r.name; byName[r.faction + ":" + r.name] = r.name; });
+        Object.keys(D).forEach(function (f) { D[f].forEach(function (c) { out2[c.id] = byStem[f + ":" + stem(c.n)] || byName[f + ":" + c.n] || c.n; }); });
+        return out2;
+      });
+    }).catch(function () { cardNamesPromise = null; return {}; });
+    return cardNamesPromise;
+  }
+  function deckLine(ans, name) {
+    var c = ans && ans.code;
+    if (c === "not-held") return DECK_NOT_HELD(name);
+    if (c === "not-bought") return DECK_NOT_BOUGHT(name);
+    if (c === "in-use") return DECK_IN_USE(name);
+    if (FORGE_REASON[c]) { var rr = FORGE_REASON[c]; return rr.charAt(0).toUpperCase() + rr.slice(1) + DECK_RULE_TAIL; }   // (owner, 6 Dec) the first letter capitalised for display only
+    return DECK_UNCHECKED;                                   // unchecked · busy · no answer
+  }
+  var deckFlow = null;   // { step:"checking"|"refused", ans, line, resolve }
+  var DECK_STOP = {};    // "Try again later": the ceremony does not run
+  //  deckGate(faction) → Promise of { deck, deckCheck } (deck-ok) · null (no deck, or "Play the launch deck") · DECK_STOP
+  function deckGate(faction) {
+    var deck = forgeDeck(faction);
+    if (!deck || !client || !client.deckCheck) return Promise.resolve(null);
+    var flow = deckFlow = { step: "checking" }; renderSheet();
+    return client.deckCheck(faction, deck).then(function (ans) {
+      if (deckFlow !== flow) return DECK_STOP;               // the sheet was closed while we asked
+      if (ans && ans.type === "deck-ok") { deckFlow = null; return { deck: deck, deckCheck: ans.deckCheck }; }
+      return (ans && ans.card ? cardNames() : Promise.resolve({})).then(function (names) {
+        if (deckFlow !== flow) return DECK_STOP;
+        return new Promise(function (res) {
+          flow.step = "refused"; flow.ans = ans; flow.resolve = res;
+          flow.line = deckLine(ans, ans && ans.card ? (names[ans.card] || ans.card) : "");
+          renderSheet();
+        });
+      });
+    });
+  }
+  function deckActHTML() {
+    if (deckFlow.step === "checking") return '<div class="hall-deck-check state-line" role="status">' + DECK_CHECKING + '</div>';
+    return '<div class="hall-deck-refusal"><p class="hall-deck-line state-line">' + deckFlow.line + '</p>' +
+      '<div class="hall-strand-acts hall-deck-acts"><button class="hall-act hall-strand-finish hall-deck-launch" data-deck-launch="1">' + DECK_BTN_LAUNCH + '</button> ' +
+      '<button class="hall-act hall-strand-cancel hall-deck-later" data-deck-later="1">' + DECK_BTN_LATER + '</button></div></div>';
+  }
+  function deckChoose(launch) {
+    var f = deckFlow; if (!f || !f.resolve) return;
+    deckFlow = null;
+    if (launch) { renderSheet(); f.resolve(null); }       // continue with NO deck field — today's road
+    else { closeSheet(); f.resolve(DECK_STOP); }           // nothing was asked of the wallet, nothing is locked
+  }
+  //  the opener's {open-refused} (Q3): its stake is locked, no table exists. Two roads: the same escrow with no deck, or
+  //  today's cancel road. The sheet reuses the ruled 8d title — the table has not opened.
+  var deckOpenRefused = null, seenOpenRefused = 0;   // { slot, escrowMatchId, stake }
+  function onOpenRefused(r) {
+    if (!r || r.at === seenOpenRefused) return; seenOpenRefused = r.at;
+    var hit = listPending().filter(function (e) { return e.rec && e.rec.kind === "open" && String(e.rec.escrowMatchId) === String(r.escrowMatchId); })[0];
+    if (!hit) return;
+    if (ackWatch[hit.slot]) { clearTimeout(ackWatch[hit.slot]); delete ackWatch[hit.slot]; }   // not a strand: the server answered
+    deckOpenRefused = { slot: hit.slot, escrowMatchId: String(r.escrowMatchId), stake: hit.rec.stake };
+    sheet = { kind: "deckopen" }; renderSheet();
+  }
+  function deckOpenSheetHTML() {
+    return sheetOverlay(
+      '<h2 class="hall-sheet-title">THE TABLE HAS NOT OPENED</h2>' +
+      '<p class="hall-deck-line state-line">' + DECK_OPEN_REFUSED + '</p>' +
+      (ceremony ? ceremonyStrip(ceremony) :
+        '<div class="hall-strand-acts hall-deck-acts"><button class="hall-act hall-strand-finish hall-deck-open-launch" data-deck-open-launch="1">' + DECK_BTN_OPEN_LAUNCH + '</button> ' +
+        '<button class="hall-act hall-strand-cancel hall-deck-cancel" data-deck-cancel="1">' + DECK_BTN_CANCEL + '</button></div>'), "hall-sheet-strand");
+  }
+  function deckOpenLaunch() {
+    var d = deckOpenRefused; if (!d) return;
+    var rec = readPendingSlot(d.slot) || {};
+    mergePendingSlot(d.slot, { deck: null, deckCheck: null });
+    deckOpenRefused = null;
+    var delivered = serverOpen({ tier: rec.tier, faction: rec.faction, stakeWei: rec.stake, friendAddr: rec.friend ? rec.friendAddr : null }, d.escrowMatchId, d.slot);
+    if (delivered) closeSheet(); else { renderCurrent(); renderSheet(); }
+  }
+  function deckOpenCancel() {
+    var d = deckOpenRefused; if (!d) return;
+    ceremonyCancel({ id: null, escrowMatchId: d.escrowMatchId, slot: d.slot });
+  }
+  //  the dropping seat's own one line, at the start of its match (Q1/Q2); the other seat is never told (Q5)
+  function deckDroppedLine(v) {
+    var dd = client && client.deckDropped ? client.deckDropped() : null;
+    if (!dd || !v || String(dd.matchId) !== String(v.matchId) || v.phase !== "mulligan") return "";
+    return '<div class="hall-deck-dropped state-line" role="status">' + DECK_DROPPED + '</div>';
+  }
+
   // THE OPEN CEREMONY — ctx = { tier, faction, stakeWei, friendAddr? }
+  //  HALL-CARDS-1 — check 1 first (before any wallet call), then today's ceremony with the deck riding the open.
   function ceremonyOpen(ctx) {
+    //  no Forge deck → today's road EXACTLY, synchronously: the approve beat draws on the click itself (ceremony P4)
+    if (!forgeDeck(ctx.faction) || !client || !client.deckCheck) { ctx.deck = null; ctx.deckCheck = null; return ceremonyOpenRun(ctx); }
+    return deckGate(ctx.faction).then(function (d) {
+      if (d === DECK_STOP) return null;
+      ctx.deck = d ? d.deck : null; ctx.deckCheck = d ? d.deckCheck : null;
+      return ceremonyOpenRun(ctx);
+    });
+  }
+  function ceremonyOpenRun(ctx) {
     lastActCtx = { tier: ctx.tier, faction: ctx.faction, stake: ctx.stakeWei, friend: !!ctx.friendAddr };
     ceremony = { kind: "open", step: "approve", ctx: ctx, error: null };
-    writePending("draft", { kind: "open", step: "approve", tier: ctx.tier, faction: ctx.faction, stake: ctx.stakeWei, friend: !!ctx.friendAddr, friendAddr: ctx.friendAddr || null, at: Date.now() });
+    writePending("draft", { kind: "open", step: "approve", tier: ctx.tier, faction: ctx.faction, stake: ctx.stakeWei, friend: !!ctx.friendAddr, friendAddr: ctx.friendAddr || null, deck: ctx.deck || null, deckCheck: ctx.deckCheck || null, at: Date.now() });
     renderSheet();
     return signerRoad().then(function (r) {
       return ensureAllowance(r, ctx.stakeWei, "draft").then(function () {
@@ -622,6 +761,15 @@
 
   // THE JOIN CEREMONY — approve -> joinMatch -> server join (server gates on both stakes locked)
   function ceremonyJoin(ctx) {
+    //  HALL-CARDS-1 — check 1 first (before any wallet call), then today's ceremony with the deck riding the join.
+    if (!forgeDeck(ctx.faction) || !client || !client.deckCheck) { ctx.deck = null; ctx.deckCheck = null; return ceremonyJoinRun(ctx); }   // no Forge deck → today's road, synchronously
+    return deckGate(ctx.faction).then(function (d) {
+      if (d === DECK_STOP) return null;
+      ctx.deck = d ? d.deck : null; ctx.deckCheck = d ? d.deckCheck : null;
+      return ceremonyJoinRun(ctx);
+    });
+  }
+  function ceremonyJoinRun(ctx) {
     // ctx = { tableId, faction, escrowMatchId, stakeWei, opponent }
     lastActCtx = { tier: ctx.tier, faction: ctx.faction, stake: ctx.stakeWei, opponent: ctx.opponent, friend: !!ctx.friend };
     ceremony = { kind: "join", step: "approve", ctx: ctx, error: null };
@@ -637,7 +785,7 @@
       }).then(function () {
         // B1/B2 — the joiner's stake is money too: journal, attempt, and only clear when the socket carried it.
         mergePendingSlot(jslot, { step: "server" });
-        var delivered = !!(client && client.join(ctx.tableId, ctx.faction));
+        var delivered = !!(client && client.join(ctx.tableId, ctx.faction, ctx.deck ? { deck: ctx.deck, deckCheck: ctx.deckCheck } : null));
         lockConfirmed();                                   // M3 + CEREMONY-1 — the lock moved DYC: beats end, header re-reads
         if (!delivered) { resumeNote = "your stake locked, but the table could not be told — reload to finish taking the seat."; renderCurrent(); renderSheet(); return; }
         clearPendingSlot(jslot); closeSheet(); render();
@@ -963,7 +1111,7 @@
     }
     var canAct = chosen && selectedFaction && (chosen.id === "free" || (affordable(chosen.stake) && !crossesLimit(chosen.stake)));
     var actLabel = !chosen ? "Choose a tier" : (chosen.id === "free" ? "OPEN FREE TABLE" : "OPEN TABLE");
-    var act = ceremony ? ceremonyStrip(ceremony) :
+    var act = deckFlow ? deckActHTML() : ceremony ? ceremonyStrip(ceremony) :
       '<button class="hall-act hall-act-open-do" data-open-do="1"' + (canAct ? "" : " disabled") + '>' + actLabel + '</button>';
     var freeNote = (chosen && chosen.id === "free" && lastServerError) ? '<p class="hall-free-refusal state-line">' + lastServerError + '</p>' : "";
     return sheetOverlay(
@@ -986,7 +1134,7 @@
     var commit = free ? "" : '<p class="hall-commit-text state-line">' + COMMITMENT_JOIN(t.stake) + '</p>';
     if (!free && crossesLimit(t.stake)) commit += '<p class="hall-limit-block state-line">' + LIMIT_BLOCK(headroomWei()) + '</p>';
     var canAct = free ? !!selectedFaction : (selectedFaction && affordable(t.stake) && !crossesLimit(t.stake));
-    var act = ceremony ? ceremonyStrip(ceremony) : '<button class="hall-act hall-act-join" data-join-do="1"' + (canAct ? "" : " disabled") + '>TAKE THIS SEAT</button>';
+    var act = deckFlow ? deckActHTML() : ceremony ? ceremonyStrip(ceremony) : '<button class="hall-act hall-act-join" data-join-do="1"' + (canAct ? "" : " disabled") + '>TAKE THIS SEAT</button>';
     return sheetOverlay(
       '<h2 class="hall-sheet-title">TAKE THIS SEAT</h2>' +
       '<div class="hall-seat-opp">' + sigil + '<span class="hall-plaque-addr">' + shortAddr(t.opener) + '</span>' + (td ? medallionImg(td.medallion, "hall-medallion " + td.cls) : "") + '<span class="hall-plaque-stake">' + dycOf(t.stake) + ' DYC</span></div>' +
@@ -1016,7 +1164,7 @@
         '<p class="hall-friend-lock-line state-line">' + FRIEND_LOCK(ctx.opponent) + '</p>', "hall-sheet-friend");
     }
     var commit = ctx.stakeWei ? ('<p class="hall-commit-text state-line">' + COMMITMENT(ctx.stakeWei) + '</p>' + (crossesLimit(ctx.stakeWei) ? '<p class="hall-limit-block state-line">' + LIMIT_BLOCK(headroomWei()) + '</p>' : "")) : "";
-    var act = ceremony ? ceremonyStrip(ceremony) : '<button class="hall-act hall-act-friend-create" data-friend-create="1">CREATE PRIVATE TABLE</button>';
+    var act = deckFlow ? deckActHTML() : ceremony ? ceremonyStrip(ceremony) : '<button class="hall-act hall-act-friend-create" data-friend-create="1">CREATE PRIVATE TABLE</button>';
     return sheetOverlay(
       '<h2 class="hall-sheet-title">FRIEND CHALLENGE</h2>' +
       '<div class="hall-sheet-sub">Stake (10 - 10,000 DYC)</div><input class="hall-friend-stake" id="hall-friend-stake" inputmode="numeric" placeholder="e.g. 50" value="' + (ctx.stakeInput || "") + '">' +
@@ -1043,7 +1191,7 @@
     var commit = '<p class="hall-commit-text state-line">' + COMMITMENT_JOIN(t.stake) + '</p>';
     if (crossesLimit(t.stake)) commit += '<p class="hall-limit-block state-line">' + LIMIT_BLOCK(headroomWei()) + '</p>';
     var canAct = selectedFaction && affordable(t.stake) && !crossesLimit(t.stake);
-    var act = ceremony ? ceremonyStrip(ceremony) : '<button class="hall-act hall-act-friend-join" data-friend-join="1"' + (canAct ? "" : " disabled") + '>YOU SIGN YOUR HALF OF THE POT</button>';
+    var act = deckFlow ? deckActHTML() : ceremony ? ceremonyStrip(ceremony) : '<button class="hall-act hall-act-friend-join" data-friend-join="1"' + (canAct ? "" : " disabled") + '>YOU SIGN YOUR HALF OF THE POT</button>';
     return sheetOverlay(
       '<h2 class="hall-sheet-title">JOIN BY CODE</h2>' +
       '<div class="hall-seat-opp">' + sigil + '<span class="hall-plaque-addr">' + shortAddr(t.opener) + '</span><span class="hall-plaque-stake">' + dycOf(t.stake) + ' DYC</span></div>' +
@@ -1071,7 +1219,7 @@
   //  `sheet = null; render()` cleared the STATE and left the OVERLAY standing, frozen on whatever renderSheet()
   //  last drew — beat 2's "confirm in your wallet…". Measured on a plain, fully successful staked open: no stall
   //  was needed. Every ceremony terminus now goes through these, so the state and the face move together.
-  function closeSheet() { sheet = null; renderSheet(); }
+  function closeSheet() { if (deckFlow) { var f = deckFlow; deckFlow = null; if (f.resolve) f.resolve(DECK_STOP); } sheet = null; renderSheet(); }   // HALL-CARDS-1: closing ends a deck check too
   function showSheet(next) { sheet = next; renderSheet(); }
   //  THE MONEY MOMENT: the LOCK CONFIRMING ends the wallet beats and re-reads the header, whatever the delivery
   //  road then does. Nothing downstream of it may decide whether the header is honest.
@@ -1088,6 +1236,7 @@
     else if (sheet.kind === "friendjoin") html = friendJoinHTML();
     else if (sheet.kind === "limit") html = limitSheetHTML();
     else if (sheet.kind === "strand") html = strandSheetHTML();
+    else if (sheet.kind === "deckopen") html = deckOpenSheetHTML();     // HALL-CARDS-1
     var host = $("hall-sheet-host") || (function () { var h = el("div"); h.id = "hall-sheet-host"; document.body.appendChild(h); return h; })();
     host.innerHTML = html;
     wireSheet();
@@ -1472,13 +1621,13 @@
   function dealingHTML(v) {
     return '<div class="hall-dealing" role="status">' +
       '<div class="hall-dealing-opp">' + factionSigilSmall(v.oppFaction) + '<span class="hall-plaque-addr">' + shortAddr(v.opponent || v.oppName) + '</span></div>' +
-      '<div class="hall-dealing-line">' + (v.redacted ? "the stakes are locked - dealing…" : "dealing…") + '</div></div>';
+      '<div class="hall-dealing-line">' + (v.redacted ? "the stakes are locked - dealing…" : "dealing…") + '</div>' + deckDroppedLine(v) + '</div>';
   }
   function matchScreenHTML(v) {
     // B2 — the matched moment: one beat before the battle, on first entry to a match.
     if (!dealtMatches[v.matchId]) return dealingHTML(v);
     var h = (wireF && wireF.fallback && wireF.matchId === String(v.matchId) ? '<div class="hall-mstatus warn">' + FRAME_FALLBACK_LINE + '</div>' : "") +
-      statusStrip(v) + settlementStrip(slipForMatch(v));
+      deckDroppedLine(v) + statusStrip(v) + settlementStrip(slipForMatch(v));
     // header
     h += '<div class="hall-mhead"><div class="hall-mhead-row">you (' + (v.myFaction || "?") + ') vs ' + factionSigilSmall(v.oppFaction) + shortAddr(v.opponent || v.oppName) +
       '<span class="hall-mpill">round ' + v.round + '</span><span class="hall-mpill">wins ' + v.roundWins[0] + '-' + v.roundWins[1] + ' (to ' + v.winTarget + ')</span></div>';
@@ -1615,7 +1764,7 @@
     // R4 — THE STRIP SLOT: the same statusStrip the text battle draws (one emitter — reconnecting, the vanish line,
     //   the thinking clock whose label says whose move it is), in a fixed one-line slot so a line coming or going
     //   never re-lays out the frame mid-turn. The frame road paints the clock by §8b (see paintClocks).
-    if (!v.outcome) return '<div class="hall-frame-strip">' + statusStrip(v) + '</div>';
+    if (!v.outcome) return deckDroppedLine(v) + '<div class="hall-frame-strip">' + statusStrip(v) + '</div>';   // HALL-CARDS-1 — the dropped seat's own line, at the start
     // S-HALL-STAKED-1 (K4) — THE STAKED RESULT: the dressed settlement strip, re-homed from the text battle exactly as
     //   it is drawn there (the same outcome line, the same settlementStrip — every ruled variant, the cast button,
     //   §11 byte-identical). The frame's own result face sits beneath (N3); the Hall owns the cast and the exit.
@@ -2152,6 +2301,10 @@
     var retry = host.querySelector("[data-cer-retry]"); if (retry) retry.onclick = function () { ceremony = null; renderSheet(); };
     // the acts
     var od = host.querySelector("[data-open-do]"); if (od) od.onclick = doOpen;
+    var dl = host.querySelector("[data-deck-launch]"); if (dl) dl.onclick = function () { deckChoose(true); };            // HALL-CARDS-1
+    var dt = host.querySelector("[data-deck-later]"); if (dt) dt.onclick = function () { deckChoose(false); };
+    var dol = host.querySelector("[data-deck-open-launch]"); if (dol) dol.onclick = deckOpenLaunch;
+    var dc = host.querySelector("[data-deck-cancel]"); if (dc) dc.onclick = deckOpenCancel;
     var jd = host.querySelector("[data-join-do]"); if (jd) jd.onclick = doSeat;
     var cd = host.querySelector("[data-cancel-do]"); if (cd) cd.onclick = doCancel;
     var fc = host.querySelector("[data-friend-create]"); if (fc) fc.onclick = doFriendCreate;

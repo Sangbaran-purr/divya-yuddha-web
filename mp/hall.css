@@ -674,6 +674,23 @@ html.hall-match-live .hall-wrap > .hall-frame-host:not([hidden]) > .hall-frame {
 .hall-frame-settle .hall-settle { padding: 8px 0 0; }
 .hall-frame-settle .hall-settle-act, .hall-frame-settle .hall-controls-act { justify-content: center; }
 
+/* HALL-CARDS-1 stage 2 — a Forge deck at a staked table. The check and its refusals live in the sheet's own act slot
+   (no new sheet, no new title); the refusal acts wear the strand's two plates (lit: the launch deck; quiet: the way out).
+   The dropped seat's one line shows only during the dealing beat and the mulligan, pinned low (below).
+   Ruled lines are never text-transformed. */
+.hall-deck-check { padding: 12px 0; text-align: center; font-style: italic; }
+.hall-deck-refusal { display: flex; flex-direction: column; gap: 10px; }
+.hall-deck-line { font-family: var(--cp); font-size: 14.5px; line-height: 1.5; color: var(--paper); }
+/* (owner, 6 Dec) messages sit in the BOTTOM HALF: the line is pinned near the foot of the screen, below the mulligan's
+   cards, its KEEP DESTINY button and the line under it — never over the game's title. */
+.hall-dealing .hall-deck-dropped, .hall-deck-dropped {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 4;
+  width: max-content; margin: 0; padding: 8px 14px; box-sizing: border-box;
+  border: 1px solid var(--gold-dim-25); border-radius: 8px; background: var(--ink);   /* a solid plate: over the live board it must read (the walkover line's rule) */
+  font-family: var(--cp); font-size: 14px; line-height: 1.45; color: var(--paper); text-align: center;
+  max-width: min(560px, calc(100vw - 24px));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hall-busy::before { animation: none; opacity: .8; }
   * { transition: none !important; }

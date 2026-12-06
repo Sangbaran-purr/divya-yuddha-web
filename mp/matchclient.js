@@ -107,6 +107,11 @@
     // A dropped message can no longer look like a delivered one. Additive — callers that ignore the return are unchanged.
     function send(o) { try { if (ws && ws.readyState === 1) { ws.send(JSON.stringify(o)); return true; } } catch (e) {} return false; }
 
+    // HALL-CARDS-1 stage 2 — CHECK 1 (deck-check). One at a time; no answer in DECK_MS, or a socket that did not carry the
+    //   ask, resolves as deck-unchecked — "we could not ask" is never "not owned".
+    var DECK_MS = 20000, pendingDeck = null, openRefused = null, deckDropped = null;
+    function settleDeck(ans) { var p = pendingDeck; pendingDeck = null; if (p) { clearTimeout(p.timer); p.resolve(ans); } }
+
     // M-A3 — normalize a server {view} to the same render shape the mirror `view()` produces (so wire.html renders both).
     function normalizeServerView(v) {
       return {
@@ -194,6 +199,10 @@
       if (m.type === "lookup-result") { settleLookup({ found: m.table || null }); return; }
       if (m.type === "opened") { lastOpened = { table: m.table, at: Date.now() }; log("opened table " + m.table.id); push(); return; }
       if (m.type === "error") { lastReject = m.error; log("ERROR " + m.error); push(); return; }
+      // HALL-CARDS-1 stage 2 — the server's card answers. CODES ONLY: the Hall renders the owner's words.
+      if (m.type === "deck-ok" || m.type === "deck-refused" || m.type === "deck-unchecked") { settleDeck(m); return; }
+      if (m.type === "open-refused") { openRefused = { escrowMatchId: String(m.escrowMatchId), code: m.code, card: m.card || null, at: Date.now() }; log("open refused for its deck (" + m.code + ")"); push(); return; }
+      if (m.type === "deck-dropped") { deckDropped = { matchId: String(m.matchId), code: m.code, at: Date.now() }; log("this seat plays the launch deck (" + m.code + ")"); push(); return; }
       if (m.type === "match") {
         //  S-HALL-FREE-1 (R1) — THE MIRROR ROAD NEEDS AN ENGINE. The Hall stubs E (its staked road is redacted and
         //  needs none), so a FREE {match} frame used to throw here. A host that can supply one says so with
@@ -327,6 +336,7 @@
       ws.onopen = function () { log(reconnecting ? "ws reopened (resuming)" : ("ws open " + connectUrl)); push(); };
       ws.onclose = function () {
         settleLookup({ unreachable: true });   // a lookup can never outlive its socket
+        settleDeck({ type: "deck-unchecked", code: "unchecked", closed: true });   // HALL-CARDS-1 — nor can a deck check
         // M-P6 — if a live match dropped, auto-reconnect once to land inside the vanish grace and resync.
         if (match && phase !== "over" && authMode && !reconnecting) { reconnecting = true; log("ws dropped — reconnecting to resume…"); push(); setTimeout(openSocket, 800); }
         else { log("ws closed"); push(); }
@@ -376,11 +386,19 @@
           pendingLookup = { resolve: res, timer: setTimeout(function () { settleLookup({ unreachable: true, timedOut: true }); }, LOOKUP_MS) };
         });
       },
-      join: function (tableId, faction) { lastReject = null; return send({ type: "join", tableId: tableId, faction: faction }); }, // FREE (and STAKED — the server looks up the table's escrow itself and gates on verifyLocked). B1: reports delivery
+      // HALL-CARDS-1 stage 2 — deckCheck(faction, ids) → Promise of the server's answer frame {type, code?, card?, deckCheck?, expiresAt?}
+      deckCheck: function (faction, deck) {
+        settleDeck({ type: "deck-unchecked", code: "unchecked", superseded: true });
+        if (!send({ type: "deck-check", faction: faction, deck: deck })) return Promise.resolve({ type: "deck-unchecked", code: "unchecked", notSent: true });
+        return new Promise(function (res) { pendingDeck = { resolve: res, timer: setTimeout(function () { settleDeck({ type: "deck-unchecked", code: "unchecked", timedOut: true }); }, DECK_MS) }; });
+      },
+      openRefused: function () { return openRefused; },       // the opener's {open-refused}, latest (the Hall de-dupes by `at`)
+      deckDropped: function () { return deckDropped; },       // this seat's {deck-dropped}, latest (keyed by matchId)
+      join: function (tableId, faction, d) { lastReject = null; var m = { type: "join", tableId: tableId, faction: faction }; if (d && d.deck) { m.deck = d.deck; m.deckCheck = d.deckCheck; } return send(m); }, // HALL-CARDS-1: d = { deck, deckCheck } on a staked seat with a checked Forge deck; absent → today's message // FREE (and STAKED — the server looks up the table's escrow itself and gates on verifyLocked). B1: reports delivery
       // S-HALL-L2 — SEND-ONLY staked open. The Hall casts approve+openMatch from the player's BROWSER wallet (its own
       //   persistPending road, not the private-key chain below), then hands the minted escrow matchId to the server here.
       //   Mirrors openStaked's server message exactly; the private-key openStaked stays the rig's road, untouched.
-      stakedOpen: function (o) { lastReject = null; return send({ type: "open", tier: o.friend ? 0 : o.tier, faction: o.faction, escrowMatchId: String(o.escrowMatchId), friend: !!o.friend, stake: o.friend ? String(o.stake) : undefined }); }, // B1: returns FALSE when the socket did not carry it — the strand's silent drop
+      stakedOpen: function (o) { lastReject = null; var m = { type: "open", tier: o.friend ? 0 : o.tier, faction: o.faction, escrowMatchId: String(o.escrowMatchId), friend: !!o.friend, stake: o.friend ? String(o.stake) : undefined }; if (o.deck) { m.deck = o.deck; m.deckCheck = o.deckCheck; } return send(m); }, // HALL-CARDS-1: deck + deckCheck ride only when the Hall checked a Forge deck // B1: returns FALSE when the socket did not carry it — the strand's silent drop
       // ---- M-P4 STAKED: users cast approve/open/join from THEIR OWN wallet (chain-first), then open/join the lobby
       //      table carrying the escrow matchId. The store buy flow is the precedent. LIQUID source only this rung. ----
       setChain: function (o) {
