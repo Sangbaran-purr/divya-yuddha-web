@@ -1,9 +1,9 @@
 # Gated game snapshot
 
 - Source repo: divya-yuddha
-- Source commit: `a9198395a492f1beabf8c6155277c4196c0b2ebd` (a919839)
-- Source committed: 2026-11-26 22:02:15 +0530
-- Copy id (the stamp, GUEST-PLAY-1): `c61b351` — 7 hex of the sha-256 of game/index.html
+- Source commit: `97be8983c36e1f8e173ca171e6de6febc024d74f` (97be898)
+- Source committed: 2026-12-06 08:55:05 +0530
+- Copy id (the stamp, GUEST-PLAY-1): `4a3b919` — 7 hex of the sha-256 of game/index.html
 - Method: `git archive` of the recorded commit (the free-game working tree is never modified; working-tree dirt is ignored, so this copy is reproducible and complete against the commit).
 
 ## Copied from the commit
@@ -41,14 +41,14 @@
 - MINI-GAMES-1 Daily Puzzle Effects R2: the free Daily Puzzle (/play/daily/) frames this copy with ?puzzle=1. That frame — same origin, parent under /play/daily/ — skips the gem (the page around it is the way back) and the solo_start tag.
 
 ## Notes at sync time
-- Source working tree dirty files: 47 (ignored by the archive method).
-- game/ in-repo size: 2556 KB.
+- Source working tree dirty files: 48 (ignored by the archive method).
+- game/ in-repo size: 2560 KB.
 
 ## Entry-link stamps (S8 flag-1)
-- The twenty-five site->game links (rite.html x5, index.html x3, treasury.html x2, demo/index.html x2, store.html x2, explore.html x2, mint.html x2, dashboard.html x2, my-invites.html x2, play/daily/index.html x1, play/smriti/index.html x2 — LINK-HOME-1) are stamped game/index.html?v=c61b351 — the COPY ID (GUEST-PLAY-1): the first 7 hex of the sha-256 of this game/index.html, so they change exactly when the copy's BYTES change (a new source commit OR a changed injected block). The sync fails if the link count is not exactly 22.
+- The twenty-five site->game links (rite.html x5, index.html x3, treasury.html x2, demo/index.html x2, store.html x2, explore.html x2, mint.html x2, dashboard.html x2, my-invites.html x2, play/daily/index.html x1, play/smriti/index.html x2 — LINK-HOME-1) are stamped game/index.html?v=4a3b919 — the COPY ID (GUEST-PLAY-1): the first 7 hex of the sha-256 of this game/index.html, so they change exactly when the copy's BYTES change (a new source commit OR a changed injected block). The sync fails if the link count is not exactly 22.
 
 ## STAMP (S-HALL-WIRE-1 R4)
-- game/STAMP holds the copy id (c61b351), plain text (the source commit is recorded above). The Hall reads it (no-store) to build its battle frame's URL (../game/index.html?v=<sha>&wire=1), so the frame is bound to these bytes without mp/ joining the entry-link ledger: STAMP is a file the sync owns, not a link in mp/.
+- game/STAMP holds the copy id (4a3b919), plain text (the source commit is recorded above). The Hall reads it (no-store) to build its battle frame's URL (../game/index.html?v=<sha>&wire=1), so the frame is bound to these bytes without mp/ joining the entry-link ledger: STAMP is a file the sync owns, not a link in mp/.
 
 ## Refresh
     bash scripts/sync_game.sh
