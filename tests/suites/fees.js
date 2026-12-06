@@ -247,8 +247,8 @@ async function run() {
     const carrying = pages.filter((p) => fs.readFileSync(path.join(SITE, p), "utf8").indexOf("wallet.js?v=") >= 0);
     ok("X1 · wallet.js is stamped s1y (ONBOARD-1 counter link, f51b332) on every page that loads it (" + carrying.length + ")",
        carrying.length === 8 && carrying.every((p) => /wallet\.js\?v=s1y/.test(fs.readFileSync(path.join(SITE, p), "utf8"))));
-    ok("X2 · dashboard.js mf59 and hall.js h40",
-       /js\/dashboard\.js\?v=mf59/.test(fs.readFileSync(path.join(SITE, "dashboard.html"), "utf8")) && /hall\.js\?v=h40/.test(fs.readFileSync(path.join(SITE, "mp/hall.html"), "utf8")));
+    ok("X2 · dashboard.js mf59 and hall.js h41",
+       /js\/dashboard\.js\?v=mf59/.test(fs.readFileSync(path.join(SITE, "dashboard.html"), "utf8")) && /hall\.js\?v=h41/.test(fs.readFileSync(path.join(SITE, "mp/hall.html"), "utf8")));
   }
 
   console.log("──\n" + (fail === 0 ? "ALL GREEN — " + pass + "/" + (pass + fail) : "FAILURES — " + fail + " of " + (pass + fail)));
