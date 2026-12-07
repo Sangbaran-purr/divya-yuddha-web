@@ -463,6 +463,35 @@ console.log("\n── SITE-AUDIT-1 · the false statements stay gone (every play
      comp.every((c) => RULES.indexOf(c[0] + ":" + c[1]) >= 0 && RULES.indexOf(c[0] + ":'" + c[2] + "'") >= 0 && keyed("composition-" + c[0], "a deck needs exactly " + c[1] + " " + c[2])));
 }
 
+// ═══ COMMUNITY-1 (LOBBY_DESIGN amendment 2026-12-07) — the leaderboard's words, doc → mp/leaderboard.js (+ the hero → leaderboard.html) ═══
+{
+  console.log("\n── COMMUNITY-1 · the leaderboard's words (LOBBY_DESIGN amendment 2026-12-07 → leaderboard.js / .html) ──");
+  const CM_DOC = (DOC.split("## AMENDMENT 2026-12-07 (COMMUNITY-1)")[1] || "");
+  const LB = fs.readFileSync(path.resolve(__dirname, "leaderboard.js"), "utf8");
+  const LBH = fs.readFileSync(path.resolve(__dirname, "leaderboard.html"), "utf8");
+  const inDoc = (line) => CM_DOC.split("\n").some((l) => l.replace(/^- /, "").trim() === line);
+  ok("CM0 · the amendment is recorded", CM_DOC.length > 0);
+  // fixed lines: verbatim in the doc and carried verbatim (a JSON string literal) by leaderboard.js
+  for (const [tag, line] of [["CM1 no wallet", "Connect your wallet in the Hall to see your rank."], ["CM2 no match", "You have no counted match this week."],
+    ["CM3 empty", "No matches yet this week."], ["CM4 unreachable", "The leaderboard can't be reached just now."],
+    ["CM5 all", "All"], ["CM6 find", "Find my rank"]]) {
+    ok(tag + " — in the amendment", inDoc(line), line);
+    ok(tag + " — carried verbatim by leaderboard.js", LB.indexOf(JSON.stringify(line)) >= 0, line);
+  }
+  // the hero and the switch: verbatim in the doc and as the element's own text in leaderboard.html
+  for (const [tag, line, re] of [["CM7 title", "Leaderboard", /<h1 class="lb-title">Leaderboard<\/h1>/], ["CM8 tagline", "Four factions. One arena.", /<p class="lb-tagline">Four factions\. One arena\.<\/p>/],
+    ["CM9 free", "Free Hall", /data-kind="free" aria-selected="true">Free Hall<\/button>/], ["CM10 staked", "Staked Hall", /data-kind="staked" aria-selected="false">Staked Hall<\/button>/]]) {
+    ok(tag + " — in the amendment", inDoc(line), line);
+    ok(tag + " — carried verbatim by leaderboard.html", re.test(LBH), line);
+  }
+  // slotted lines: the doc's [slot] form, and the code that fills it
+  ok("CM11 faction — doc \"You have no counted [Faction] match this week.\" ↔ leaderboard.js noMatchFaction",
+     inDoc("You have no counted [Faction] match this week.") && LB.indexOf('noMatchFaction: function (word) { return "You have no counted " + word + " match this week."; }') >= 0);
+  ok("CM12 week — doc \"This week · [7–13 Dec]\" ↔ leaderboard.js weekLine (the IST week's Monday to Sunday)",
+     inDoc("This week · [7–13 Dec]") && LB.indexOf('return "This week · " + range;') >= 0 &&
+     LB.indexOf('? a.getUTCDate() + "–" + b.getUTCDate() + " " + MONTHS[b.getUTCMonth()]') >= 0);
+}
+
 // ═══ SITE-AUDIT-1 batch 2 (LOBBY_DESIGN amendment 2026-10-11) — the Hall's plain words, structurally ═══
 console.log("\n── SITE-AUDIT-1 batch 2 · the Hall's plain words ──");
 ok("SB1 · the amendment is recorded", /AMENDMENT 2026-10-11 \(SITE-AUDIT-1 batch 2\) - THE REFUND IS A BUTTON; PLAIN WORDS/.test(DOC));

@@ -37,6 +37,18 @@
 
   // ── per-browser overrides (the store-proof anvil-vs-mainnet idiom): match-server URL + a dev identity/gate for the proof
   function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  // COMMUNITY-1 stage 1b — THE NAME. After sign-in, send the game's profile name to the server once per browser session
+  //   (per address). The site's game copy keeps its storage under "dyw::" (game/index.html's namespace shim), so the
+  //   game's dy_profile is read here as "dyw::dy_profile". Only a non-empty string is sent; the reply is ignored.
+  function sendNameOnce(addr) {
+    if (!client || !client.setName || !addr) return;
+    var key = "dyhall::nameSent::" + String(addr).toLowerCase();
+    try { if (window.sessionStorage.getItem(key)) return; } catch (e) { return; }
+    var prof = null; try { prof = JSON.parse(lsGet("dyw::dy_profile") || "null"); } catch (e) { prof = null; }
+    var name = prof && prof.name;
+    if (typeof name !== "string" || !name) return;
+    if (client.setName(name)) { try { window.sessionStorage.setItem(key, "1"); } catch (e) {} }
+  }
   function matchServerUrl() { return lsGet("dyhall::matchServerUrl") || (CFG.matchServer && CFG.matchServer.url) || ""; }
   function devIdentity() { var q = new URLSearchParams(location.search).get("dev"); return q || lsGet("dyhall::devAddr") || null; }
   function devAccessBypass() { return lsGet("dyhall::devAccess") === "1"; }
@@ -270,6 +282,7 @@
         if (v && v.me && resumedGen !== gen) {
           resumedGen = gen; signedInAs = signedInAs || v.me;
           try { if (client.getLossLimit) client.getLossLimit(); } catch (e) {}   // LIMIT-DISPLAY-1 — only now does the server know us
+          try { sendNameOnce(v.me); } catch (e) {}                               // COMMUNITY-1 stage 1b — the leaderboard name, once per session
           try { if (client.resumeSettlement) client.resumeSettlement(); } catch (e) {}
           try { resumePendingTx(); } catch (e) {}
         }

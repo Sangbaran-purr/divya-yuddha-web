@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>Divya Yuddha — Leaderboard</title>
+  <!-- COMMUNITY-1 stage 1b — THE LEADERBOARD. Read-only: GET /board and /board/me on the match server (the Hall's own
+       config URL, the same dyhall::matchServerUrl override). The connected wallet is READ (eth_accounts via js/wallet.js);
+       this page never asks the wallet for anything. The Hall's dress (hall.css) + this page's own sheet. -->
+  <link rel="preload" href="../assets/fonts/EBGaramond.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="hall.css?v=h14" />
+  <link rel="stylesheet" href="leaderboard.css?v=lb1" />
+  <script src="../config.js?v=s24"></script>
+</head>
+<body class="lb">
+  <nav class="hall-nav" aria-label="Primary">
+    <a class="hall-nav-brand hall-nav-back" href="../game/index.html">&larr; The Game</a>
+    <a class="hall-nav-brand" href="../game/index.html"><img src="../assets/brand/logo.webp" width="460" height="298" alt="Divya Yuddha — Battle of the Celestials" /><span class="hall-nav-brand-text">Divya Yuddha</span></a>
+    <div class="hall-nav-links">
+      <a href="../dashboard.html">Dashboard</a>
+      <a href="../store.html">Store</a>
+      <a href="hall.html">The Hall</a>
+      <span class="hall-nav-here" aria-current="page">Leaderboard</span>
+    </div>
+  </nav>
+
+  <header class="lb-hero">
+    <picture>
+      <source media="(max-width: 640px)" srcset="../assets/community/leaderboard-phone.webp" width="1080" height="1200" />
+      <img class="lb-hero-img" src="../assets/community/leaderboard-desktop.webp" width="2400" height="820" alt="" />
+    </picture>
+    <div class="lb-hero-text">
+      <h1 class="lb-title">Leaderboard</h1>
+      <p class="lb-tagline">Four factions. One arena.</p>
+    </div>
+  </header>
+
+  <main class="lb-wrap">
+    <div class="lb-switch" role="tablist" aria-label="Board">
+      <button type="button" role="tab" data-kind="free" aria-selected="true">Free Hall</button>
+      <button type="button" role="tab" data-kind="staked" aria-selected="false">Staked Hall</button>
+    </div>
+    <p class="lb-week" id="lb-week"></p>
+    <div class="lb-filter" id="lb-filter" role="group" aria-label="Faction"></div>
+    <section class="lb-me" id="lb-me" aria-live="polite"></section>
+    <section class="lb-board" id="lb-board" aria-live="polite"></section>
+  </main>
+
+  <script src="../js/wallet.js?v=s1y"></script>
+  <script src="leaderboard.js?v=lb1"></script>
+</body>
+</html>

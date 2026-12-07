@@ -705,3 +705,45 @@ the ruled 8d title, THE TABLE HAS NOT OPENED:
 THE SEAT THAT DROPS AT JOIN (Q1/Q2) - its own one line, during the dealing beat
 and the mulligan, in the bottom half of the screen; the other player is never told:
 - A card in your deck couldn't be confirmed, so you play the launch deck this match. Nothing else changes.
+
+## AMENDMENT 2026-12-07 (COMMUNITY-1) - THE LEADERBOARD
+=====================================================
+Owner rulings of 7 Dec 2026 (stage 1a: the counting, on the match server; stage 1b:
+this page). WORDING and LOOKS APPROVED by the owner (7 Dec 2026, 21:12). Pinned by
+mp/copyproof.js (doc -> mp/leaderboard.js; the title and tagline -> mp/leaderboard.html).
+A new page, mp/leaderboard.html, reached from the Hall's nav ("Leaderboard"). It is
+READ ONLY: its rows come from the match server's GET /board, your row from GET
+/board/me; the connected wallet is only read (eth_accounts), never asked for
+anything. Two boards (Free Hall, Staked Hall), the current IST week, an optional
+faction filter. Each row: the rank (a plain number), the player's name and short
+address, the faction's emblem (and its name on a wide screen), the wins; the top
+three ranks in gold. Your row is pinned at the TOP and also shown in its place in
+the list; "Find my rank" scrolls to it. Not shown: no Season label or switch, no
+Quests or Giveaways tabs or side cards, no bottom tab bar, never a sample row.
+The Hall sends the player's game name ({type:"name"}) to the server once per
+session per address, after sign-in. "← The Game" stays the Hall's link
+(../game/index.html, the game's main menu).
+
+THE HERO:
+- Leaderboard
+- Four factions. One arena.
+
+THE SWITCH, THE WEEK AND THE FILTER:
+- Free Hall
+- Staked Hall
+- This week · [7–13 Dec]
+- All
+- Find my rank
+
+YOUR ROW, WHEN IT CANNOT BE SHOWN:
+- Connect your wallet in the Hall to see your rank.
+- You have no counted match this week.
+- You have no counted [Faction] match this week.
+(the second with no faction filter; the third with one, naming it, e.g. "You have no
+counted Devas match this week.")
+
+THE BOARD:
+- No matches yet this week.
+- The leaderboard can't be reached just now.
+(an empty week shows ONLY its one line - no line about your row; a board that
+cannot be reached shows its one line and no rows)

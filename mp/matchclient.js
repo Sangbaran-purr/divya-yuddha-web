@@ -371,6 +371,8 @@
       setLossLimit: function (amountWei) { send({ type: "set-loss-limit", amount: String(amountWei) }); },
       clearLossLimit: function () { send({ type: "clear-loss-limit" }); },
       getLossLimit: function () { send({ type: "get-loss-limit" }); },
+      // COMMUNITY-1 stage 1b — the player's name for the leaderboard ({type:"name", name}); the server's name-ok / name-refused reply is ignored.
+      setName: function (name) { return send({ type: "name", name: String(name) }); },
       isDevMode: function () { return devMode; },
       open: function (tier, faction) { lastReject = null; return send({ type: "open", tier: tier, faction: faction }); }, // FREE (B1: reports delivery)
       close: function (tableId) { return send({ type: "close", tableId: tableId }); }, // B1: reports delivery

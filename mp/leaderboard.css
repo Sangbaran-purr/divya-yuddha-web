@@ -1,0 +1,124 @@
+/* COMMUNITY-1 stage 1b — THE LEADERBOARD. Rides hall.css (tokens, nav, the UA reset); this sheet adds the hero, the
+   switch, the faction filter and the rows. Type: Cinzel for marks and numbers, EB Garamond for words (the site's own
+   woff2 files). The statue walls are the Hall's ground — this page has its own hero, so its ground is plain ink. */
+@font-face { font-family: "Cinzel"; src: url("../assets/fonts/Cinzel.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "EB Garamond"; src: url("../assets/fonts/EBGaramond.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
+
+body.lb { --eb: "EB Garamond", Georgia, "Times New Roman", serif; font-family: var(--eb); }
+body.lb::before { background: var(--ink); }
+body.lb::after { background: radial-gradient(120% 60% at 50% 0%, rgba(43,28,10,.35), rgba(7,4,2,0) 70%); }
+
+/* ══ THE HERO ══ desktop: the wide plate, at most 1800 px; Indra stands left of centre, so the words sit at the RIGHT,
+   over the arena walls, on a gradient that darkens toward the right and the bottom. Phone: the tall plate, centred
+   on Indra; the words sit at the bottom on a gradient that runs to the page's ink. */
+.lb-hero { position: relative; max-width: 1800px; margin: 0 auto; overflow: hidden; background: var(--ink); }
+.lb-hero picture, .lb-hero-img { display: block; width: 100%; }
+.lb-hero-img { height: clamp(300px, 30vw, 520px); object-fit: cover; object-position: 38% 30%; }
+.lb-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(270deg, rgba(7,4,2,.94) 0%, rgba(7,4,2,.8) 26%, rgba(7,4,2,.3) 46%, rgba(7,4,2,0) 60%),
+    linear-gradient(0deg, var(--ink) 0%, rgba(7,4,2,.55) 16%, rgba(7,4,2,0) 38%);
+}
+.lb-hero-text {
+  position: absolute; z-index: 1; right: clamp(24px, 6vw, 110px); bottom: clamp(28px, 4vw, 64px);
+  text-align: right; max-width: 40%;
+}
+.lb-title {
+  margin: 0; font-family: var(--cz); font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+  font-size: clamp(30px, 3.6vw, 58px); line-height: 1.05; color: var(--gold-hi);
+  text-shadow: 0 2px 6px rgba(7,4,2,.95), 0 0 24px rgba(7,4,2,.8);
+}
+.lb-tagline {
+  margin: 10px 0 0; font-family: var(--eb); font-style: italic; font-size: clamp(17px, 1.5vw, 24px);
+  color: var(--paper); text-shadow: 0 1px 4px rgba(7,4,2,.95);
+}
+@media (max-width: 640px) {
+  .lb-hero-img { height: auto; aspect-ratio: 1080 / 1200; max-height: 520px; object-position: 30% 50%; }
+  .lb-hero::after {
+    background: linear-gradient(0deg, var(--ink) 0%, rgba(7,4,2,.88) 20%, rgba(7,4,2,.4) 38%, rgba(7,4,2,0) 54%);
+  }
+  .lb-hero-text { left: 16px; right: 16px; bottom: 18px; max-width: none; text-align: center; }
+  .lb-tagline { margin-top: 6px; }
+}
+
+/* ══ THE PAGE ══ */
+.lb-wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 72px; display: flex; flex-direction: column; gap: 14px; }
+
+.lb-switch {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 3px;
+  border: 1px solid var(--frost-line); border-radius: 999px; background: var(--frost);
+}
+.lb-switch button {
+  font-family: var(--cz); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--paper-dim);
+  padding: 10px 8px; border-radius: 999px; cursor: pointer; text-align: center; transition: background .18s, color .18s;
+}
+.lb-switch button.on { background: linear-gradient(180deg, var(--plaque-hi), var(--plaque-lo)); color: var(--gold-hi); box-shadow: inset 0 0 0 1px var(--gold-2); }
+.lb-switch button:focus-visible, .lb-chip:focus-visible, .lb-find:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+
+.lb-week { margin: 0; text-align: center; font-family: var(--cz); font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--paper-dim); }
+
+.lb-filter { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.lb-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px 5px 6px; min-height: 34px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--frost);
+  font-family: var(--eb); font-size: 15px; color: var(--paper-dim);
+}
+.lb-chip[data-faction=""] { padding-left: 12px; padding-right: 12px; }
+.lb-chip.on { border-color: var(--gold); color: var(--gold-hi); box-shadow: 0 0 14px rgba(232,200,116,.14); }
+.lb-chip .lb-sigil { width: 22px; height: 22px; }
+
+.lb-sigil { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; border: 1px solid var(--gold-dim-25); background: var(--plaque-lo); flex: 0 0 auto; }
+
+/* ══ THE ROWS ══ rank · name + address · faction · wins */
+.lb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.lb-row {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 56px; align-items: center; gap: 12px;
+  padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r);
+  background: linear-gradient(180deg, rgba(43,28,10,.55), rgba(22,13,5,.7));
+}
+.lb-rank { font-family: var(--cz); font-size: 18px; color: var(--paper-dim); text-align: center; font-variant-numeric: tabular-nums; }
+.lb-who { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.lb-name { font-size: 18px; color: var(--paper); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-addr { font-family: var(--eb); font-size: 14px; letter-spacing: .02em; color: var(--paper-faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lb-you { color: var(--gold); }
+.lb-fac { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; color: var(--paper-dim); min-width: 120px; }
+.lb-wins { font-family: var(--cz); font-size: 20px; color: var(--paper); text-align: right; font-variant-numeric: tabular-nums; }
+
+/* the top three in gold */
+.lb-row.lb-top { border-color: var(--gold-2); background: linear-gradient(180deg, rgba(74,52,16,.6), rgba(30,19,6,.75)); }
+.lb-row.lb-top .lb-rank, .lb-row.lb-top .lb-wins, .lb-row.lb-top .lb-name { color: var(--gold-hi); }
+.lb-row.lb-top .lb-rank { font-weight: 700; text-shadow: 0 0 12px rgba(232,200,116,.35); }
+
+/* your row: the list's copy wears a gold edge; the pinned copy sits above the list */
+.lb-row-me { box-shadow: inset 0 0 0 1px var(--gold), 0 0 18px rgba(232,200,116,.12); }
+.lb-me:empty { display: none; }
+.lb-me { display: flex; flex-direction: column; gap: 8px; }
+.lb-find {
+  align-self: center; font-family: var(--cz); font-size: 11px; letter-spacing: .18em; text-transform: uppercase;
+  color: var(--gold); padding: 8px 16px; border: 1px solid var(--gold-2); border-radius: 999px; background: var(--frost); cursor: pointer;
+}
+.lb-find:hover { color: var(--gold-bright); }
+@keyframes lbFlash { 0% { box-shadow: inset 0 0 0 2px var(--gold-bright), 0 0 26px rgba(244,223,154,.45); } 100% { box-shadow: inset 0 0 0 1px var(--gold), 0 0 18px rgba(232,200,116,.12); } }
+.lb-flash { animation: lbFlash 1.6s ease-out; }
+@media (prefers-reduced-motion: reduce) { .lb-flash { animation: none; } }
+
+.lb-line { margin: 0; padding: 18px 14px; text-align: center; font-size: 17px; color: var(--paper-dim); font-style: italic;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--frost); }
+.lb-me-line { padding: 12px 14px; font-size: 16px; }
+.lb-busy { font-style: normal; letter-spacing: .3em; }
+
+/* ══ PHONE ══ the address drops to a second, smaller line; the faction shows its emblem only */
+@media (max-width: 640px) {
+  .lb-row { grid-template-columns: 30px minmax(0, 1fr) auto 40px; gap: 10px; padding: 9px 12px; }
+  .lb-rank { font-size: 16px; }
+  .lb-who { flex-direction: column; align-items: flex-start; gap: 1px; }
+  .lb-name { font-size: 17px; max-width: 100%; }
+  .lb-addr { font-size: 12.5px; }
+  .lb-fac { min-width: 0; }
+  .lb-fac-word { display: none; }
+  .lb-wins { font-size: 18px; }
+  .lb-chip { font-size: 14px; padding-right: 8px; }
+  .lb-chip:not([data-faction=""]) span { display: none; }
+  .lb-chip:not([data-faction=""]) { padding: 5px 7px; }
+}
