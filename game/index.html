@@ -2625,6 +2625,7 @@ body.puzzle #gearbtn, body.puzzle #unbindbtn, body.puzzle #shieldbtn, body.puzzl
       <button class="mode plaque-lg locked" data-soon><div class="frame"><div class="face">Multiplayer<small class="cap">Coming soon</small></div></div>
         <span class="lockic"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
       </button>
+      <button class="mode plaque-lg active" id="mode-leaderboard"><div class="frame"><div class="face">Leaderboard<small class="cap">This week's top players in the Hall</small></div></div></button>
     </div>
   </div>
   <footer class="land-foot">Season I</footer>
@@ -8467,6 +8468,17 @@ $('sadhanapick').onclick=(e)=>{ if(e.target===$('sadhanapick')) $('sadhanapick')
   if (isDemo) { sm.remove(); return; }
   sm.dataset.href = 'https://divyayuddha.games/play/smriti/';
   sm.onclick = function(){ location.href = sm.dataset.href; };   // normal navigation, same tab
+})();
+/* COMMUNITY-1 stage 1c — THE LEADERBOARD DOOR (owner ruling S8, 2026-12-07: a Leaderboard button beside Multiplayer and
+   Daily Puzzle). It lives on the site (divyayuddha.games/mp/leaderboard.html). The Daily Puzzle door's pattern exactly:
+   an ABSOLUTE host, normal navigation in the same tab, removed in the site's demo. */
+(function(){
+  var lb = document.getElementById('mode-leaderboard');
+  if (!lb) return;
+  var isDemo = false; try { isDemo = !!sessionStorage.getItem('dyw_demo'); } catch (e) {}
+  if (isDemo) { lb.remove(); return; }
+  lb.dataset.href = 'https://divyayuddha.games/mp/leaderboard.html';
+  lb.onclick = function(){ location.href = lb.dataset.href; };   // normal navigation, same tab
 })();
 document.querySelectorAll('#landing .mode.locked').forEach(b=> b.onclick=()=>toastMute('Coming soon'));
 
