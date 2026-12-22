@@ -5460,6 +5460,7 @@ else root.DeckRules = OUT;
     var T = glow ? afterglowTimeline(spec.chain, spec.clips, SPEED[mode], opts.choreoSpeed) : chained ? chainTimeline(spec.chain, spec.clips, SPEED[mode], opts.choreoSpeed) : arming ? armingTimeline(spec, SPEED[mode], opts.choreoSpeed) : timeline(spec, SPEED[mode], opts.choreoSpeed);
     var clip = !!(b.cast && (b.strike || arming)) && mode !== 'reduced', segments = [], cues = [];
     var HALF_PLACES = { 'enemy-half-centre': 'enemy-half', 'enemy-half-top': 'enemy-half-top', 'enemy-half-bottom': 'enemy-half-bottom', 'caster-half-bottom': 'caster-half-bottom', 'caster-half-centre': 'caster-half', 'enemy-board-row': 'enemy-board', 'caster-board-row': 'caster-board' };   // WAVE1-CLIPS-1 batch 2: + the caster's own half, centred; REBUILD: + the board-sized plates
+    HALF_PLACES.theft = 'theft';   // WAVE1-CLIPS-1 batch 3: the theft plate (Sanjivani Corruption) crosses both halves
     if (clip && glow) segments.push({ role: 'strike', clip: 0, start: T.strikeStart, end: Math.min(T.strikeEnd, T.handoffAt), frameMs: T.frameMs, place: k.anchor, impact: spec.clips[0].impact },
                                     { role: 'afterglow', clip: 1, start: T.afterglowStart, end: T.afterglowEnd, frameMs: T.afterglowFrameMs, place: k.afterglowAnchor, impact: null });
     else if (clip && chained) segments.push({ role: 'invoke', clip: 0, start: T.invokeStart, end: T.handoffAt, frameMs: T.invokeFrameMs, place: 'caster-half' },
@@ -5600,6 +5601,25 @@ else root.DeckRules = OUT;
         // LAB-22: TOP-FLUSH — the plate's anchor (its top-centre) on the enemy half's TOP edge; a half that reports no top plays no clip (fail-open)
         // EXPORT-4: a height-capped plate needs the half's height (no height, no clip — it could not be kept inside the half)
         if (sg.place === 'enemy-half-top') return hh && target && hh.top != null && (!m.scaleRule.halfFraction || hh.w > 0) && (!m.scaleRule.heightCap || hh.h > 0) ? place(m, { cx: hh.cx, cy: hh.top, w: target.w, halfW: hh.w, halfH: hh.h }) : null;
+        // WAVE1-CLIPS-1 batch 3 (owner rulings, 21 Dec 2026) — THE THEFT: Sanjivani Corruption crosses both halves (this card's exception to the one-half
+        // rule), from the caster's seat's own upright clip. At fit (the whole picture inside the board) the vortex (m.theft.vortexBox) stays wholly inside the
+        // losing half; where that cannot hold at fit the plate shrinks just enough (the KAVACHA-ANCHOR order). On a wide board the aim point (m.theft.aim: the pod
+        // / the card frame) goes to the landing slot — one card-step past the caster's last Unit, where the engine pushes the stolen Unit — slid only as far as
+        // those two allow; on a phone the vortex's edge (m.theft.midRow) sits on the losing half's edge at the middle line. Nothing cut.
+        if (sg.place === 'theft') {
+          var tf = env.fieldOf ? env.fieldOf() : null, tt = m.theft, tc = p.casterSeat, tH = tc != null && env.halfOf ? env.halfOf(tc) : null, tL = tc != null && env.halfOf ? env.halfOf(1 - tc) : null;
+          if (!tf || !tt || !tt.vortexBox || !tH || !tL || !(tf.w > 0) || !(tf.h > 0) || tH.top == null || tL.top == null) return null;
+          var tvb = tt.vortexBox, trange = function (s2) { return [Math.max(0, tL.top - tvb.y0 * s2), Math.min(tf.h - m.cellSize.h * s2, tL.top + tL.h - tvb.y1 * s2)]; };
+          var ts = Math.min(tf.w / m.cellSize.w, tf.h / m.cellSize.h), tr = trange(ts);
+          if (tr[0] > tr[1]) { var ta = 0, tb = ts; for (var tk = 0; tk < 40; tk++) { var tm = (ta + tb) / 2; if (trange(tm)[0] <= trange(tm)[1]) ta = tm; else tb = tm; } ts = ta; tr = trange(ts); }
+          var tw = m.cellSize.w * ts, tht = m.cellSize.h * ts;
+          var tu = (env.unitsOf ? (env.unitsOf(tc) || []) : []).filter(function (c) { return c && c.w > 0; }), sx = tH.cx, sy = tH.cy;
+          if (tu.length) { var tz = tu[tu.length - 1]; sx = tz.cx + (tu.length > 1 ? tz.cx - tu[tu.length - 2].cx : tz.w * 1.08); sy = tz.cy; }
+          var ty = (env.wideBoard && env.wideBoard(m)) ? sy - tt.aim.y * ts : (tL.top < tH.top ? tL.top + tL.h : tL.top) - tt.midRow * ts;   // a phone: the vortex's edge on the losing half's edge
+          ty = Math.max(tr[0], Math.min(tr[1], ty));
+          var tx = Math.max(Math.min(0, tf.w - tw), Math.min(Math.max(0, tf.w - tw), sx - tt.aim.x * ts));
+          return { scale: ts, x: tx, y: ty, w: tw, h: tht };
+        }
         // WAVE1-CLIPS-1 REBUILD (owner rulings 2026-11-25 20:49): LARGE, ANCHORED ON ITS SIDE. The plate is as large as the board allows (it fits the
         // board's frame — FINAL ruling 2 (2026-11-25 23:29): "fit" on every screen); its main action (the manifest's anchor) sits over its
         // half's card row — the span of that half's Units — and the plate then slides toward the middle as far as keeps the picture inside the frame. It may
@@ -12258,6 +12278,8 @@ async function playEvent(ev, snap, evs=[]){   // T83: evs = this action's event 
     if(dp){ VFX.sprAhamkara(dp.cx, dp.rect.top+dp.rect.height/2, dp.rect.width); await cDelay(1500); }   // hold the ego arrival (24f @ SHEET_FPS 16 = 1500ms; cDelay scales by vfxT so the await tracks the sprite life)
     return; }
   if (ev.type==='passive' && ev.abilityName==='Sanjivani Corruption'){ const u=ev.targetUids[0]; const dp=posOf(u, snap);   // T98: Sanjivani Corruption dark-revival ARRIVAL — the grave exhales + crimson wells up AT the STOLEN unit's cell (Vajra-anchored). The unit was just placed on the Asura board (pl.units.push), so render() drew it before this beat → posOf finds it live. EMERGENCE register: NO hit-stop, no shake, no dissolve, no damage tick — nothing is struck, the corpse is DRAGGED BACK. Q3: no landing flare fires (the stolen unit has no play event); the neutral .bc.landing CSS pop is faction-agnostic. Q4: the Asura Chaos Surge (its own wash/mark) coexists per the Ahamkara precedent — both crimson, no contradiction.
+    const sjk=(FX.owner==='sanjivani:opp') ? FX.owner : 'sanjivani';   // WAVE1-CLIPS-1 batch 3: the theft clip of the caster's seat owns this beat (its impact frame IS the stolen Unit's arrival); not ready, failing or stood down → the classic emergence, late if the clip fails after the beat
+    if(fxOwnsMoment(sjk)){ FX.pendingFire=()=>{ const q=posOf(u, snap); if(q) VFX.sprSanjivani(q.cx, q.rect.top+q.rect.height/2, q.rect.width); }; await cDelay(1750); return; }
     if(dp){ VFX.sprSanjivani(dp.cx, dp.rect.top+dp.rect.height/2, dp.rect.width); await cDelay(1750); }   // hold the emergence (28f @ SHEET_FPS 16 = 1750ms; cDelay scales by vfxT so the await tracks the sprite life)
     return; }
   if (ev.type==='passive' && ev.abilityName==='Mohini Trap'){ const u=ev.targetUids[0]; const dp=posOf(u, snap);   // MOHINI TRAP illusion-snare ARRIVAL — the veil blooms + the rings cinch AT the SNARED unit's NEW cell (Vajra-anchored). The unit was spliced from the enemy row and pushed to the CAPTOR's board (pl.units.push), so render() drew it at its new cell before this beat → posOf finds it live on WHICHEVER side the captor is (the AI can cast this — posOf carries no p0 assumption). ILLUSION register: NO hit-stop, no shake, no dissolve, no damage tick — a mind is turned, nothing is struck. R94: phenomenon, never person. Q3: no landing flare (the stolen unit has no play event; neutral .bc.landing pop). The illusion's residue hands off to the .stolen 🌀 badge render() already placed on the unit (the Nagapasha bind-badge handoff). Simhika is NOT triggered — a live steal is not a revival (the engine case deliberately skips onUnitRevive).
@@ -12391,6 +12413,9 @@ function assetRetryFail(u, why, note){
 }
 const assetRetryOk = (u)=>{ delete ASSET_RETRY.s[u]; };
 // EXPORT-6: a route may nest a second moment (Venom Strike's drain) — addressed as "<card>:<moment>"
+// WAVE1-CLIPS-1 batch 3 (owner rulings, 21 Dec 2026) — ONE CLIP PER SEAT: a route with an "opp" spec (Sanjivani Corruption, whose theft crosses the board) plays that
+// spec when the TOP seat casts (the computer, or the human opponent on the wire), its own spec when the bottom seat (ME) casts. Every other route: its id.
+function fxSeatKey(id, seat){ const rt=FX.routes && FX.routes[id]; return (rt && rt.opp && seat!=null && seat!==ME) ? id+':opp' : id; }
 function fxRoute(key){ if(!FX.routes) return null; const k=String(key), i=k.indexOf(':'); if(i<0) return FX.routes[k] || null; const r=FX.routes[k.slice(0,i)]; return (r && r[k.slice(i+1)]) || null; }
 // a route's spec: one clip manifest, or an effect chain with its two clip manifests resolved beside it
 // WAVE1-CLIPS-1 FINAL ruling 5 — THE LARGE-SCREEN SET: a route with a "hi" pack uses it where its plate would be drawn wider than hiAbovePx CSS px — the
@@ -12416,7 +12441,7 @@ function fxVeil(){ const el=$('fxveil'); if(!el || !el.style) return; const r=FX
   if(r && !r.done && r.current!==-1 && k && k.veil && dr && dr.length && !r.log.loadErrors.length && !r.log.drawError){
     const sg=r.plan.segments[r.plan.segments.length-1], n=r.clips[sg.clip].cells.length, ix=dr[dr.length-1],
           tail=Math.max(1, (sp.audit && sp.audit.fadeTail ? sp.audit.fadeTail.length : 1) - 1);
-    op=k.veil*Math.max(0, Math.min(1, (ix+1)/4, (n-1-ix)/tail)); }   // by the clip's own drawn cell: in over cells 0-3, out over the fade tail (0 on the last cell)
+    op=k.veil*Math.max(0, Math.min(1, (ix+1)/4, k.veilOut ? (k.veilOut[1]-ix)/Math.max(1, k.veilOut[1]-k.veilOut[0]) : (n-1-ix)/tail)); }   // WAVE1-CLIPS-1 batch 3: a contract's veilOut [from, to] (cells) replaces the fade tail   // by the clip's own drawn cell: in over cells 0-3, out over the fade tail (0 on the last cell)
   el.style.opacity=op>0.001 ? op.toFixed(3) : '0'; }
 function fxVeilOff(){ const el=$('fxveil'); if(el && el.style) el.style.opacity='0'; }
 // NO-CUT ruling (owner, 2026-11-26 18:04), rule 8: the veil lies on the half the effect ACTS ON only (the caster's, or the opposite one for a clip anchored on
@@ -12456,7 +12481,8 @@ function fxPrefetchHands(){
   if(FX.routes===null && !FX.boot) fxBoot();
   if(!FX.routes || !G || !G.players) return;
   for(const pl of G.players) for(const c of (pl.hand||[])) if(c && FX.routes[c.id]){
-    if(!fxReady(c.id)) fxPrefetch(c.id);
+    const sk=fxSeatKey(c.id, G.players.indexOf(pl));   // WAVE1-CLIPS-1 batch 3: the clip of the seat whose hand holds the card
+    if(!fxReady(sk)) fxPrefetch(sk);
     if(FX.routes[c.id].drain && !fxReady(c.id+':drain')) fxPrefetch(c.id+':drain');   // EXPORT-6: Venom Strike's flood — its BYTES arrive with the card (decoded only at the drain)
   }   // EXPORT-5: not ready → try again (each URL rides its own backoff; in flight or good bytes are never refetched)
 }
@@ -12514,27 +12540,28 @@ function fxCast(c, ev, evs, snap){
   FX.pendingFire=null;
   const rt=FX.routes && c && FX.routes[c.id]; if(!rt) return null;
   if(reducedMotion()) return null;
-  if(!window.EffectClip || !fxReady(c.id)){ try{ fxPrefetch(c.id); }catch(e){}   // EXPORT-5: the play is a retry trigger too (under the backoff)
-    fxNote('not-ready-at-cast', { card:c.id }, true); return null; }
+  const key=rt.opp ? fxSeatKey(c.id, playSeatOf(ev.sourceUid)) : c.id;   // WAVE1-CLIPS-1 batch 3: the caster's seat picks the clip (one per seat, both upright)
+  if(!window.EffectClip || !fxReady(key)){ try{ fxPrefetch(key); }catch(e){}   // EXPORT-5: the play is a retry trigger too (under the backoff)
+    fxNote('not-ready-at-cast', { card:key }, true); return null; }
   const P=fxPlayer(); if(!P) return null;
   try{
     FX.snap=snap; fxSizeCanvas();
-    const sp=FX.specs[c.id], k=(sp.class==='effect-chain' ? sp.chain.contract : sp.contract) || {};
+    const sp=FX.specs[key], k=(sp.class==='effect-chain' ? sp.chain.contract : sp.contract) || {};
     const casterSeat = fxGlow(sp) ? fxSeatFromTarget(evs, k) : playSeatOf(ev.sourceUid);   // WAVE1-CLIPS-1 batch 2: playSeatOf (a Rishi Mantra rests in the hand; never a silent seat 0)   // EXPORT-7 (ruling): Lanka Dahan's caster is the OTHER side of its FIRST damage target — the Astra-uid lookup (and its silent seat-0 fallback) is retired for this route
     const arming = sp.moment==='arming';   // EXPORT-6: Venom Strike's rise — no impact, started when decoded (ruling A)
     const own = !arming && k.trigger==='play';   // WAVE1-CLIPS-1 batch 2: the beat is the clip's OWN frame (no later event carries it) — no beat gate; the page's play beat ends on that frame instead (fxImpactWait)
     const run=P.play({ events:evs }, sp, { before:null, after:null }, { mode:'full', choreoSpeed:vfxT(), casterSeat, beatGate:!own, readyAnchor:arming });   // EXPORT-5: the impact waits for the game's REAL beat
     FX.beatWant = (arming || own) ? null : { trigger:k.trigger, abilityName:k.abilityName }; FX.capFire=null;
-    if(!run || !run.plan || !run.plan.clip){ fxNote('no-clip-planned', { card:c.id }, true); return null; }
+    if(!run || !run.plan || !run.plan.clip){ fxNote('no-clip-planned', { card:key }, true); return null; }
     try{ fxVeilPlace(/-board-row$/.test(k.anchor||'') ? (k.anchor==='enemy-board-row' ? 1-casterSeat : casterSeat) : null); }catch(e){}   // NO-CUT ruling: the veil on the half it acts on
-    FX.run=run; FX.owner=c.id;
+    FX.run=run; FX.owner=key;
     if(!FX.raf) FX.raf = (typeof requestAnimationFrame==='function') ? requestAnimationFrame(fxTick) : 0;
     return run;
-  }catch(e){ fxNote('cast-failed', { card:c.id, error:String(e&&e.message||e) }, true); fxSkip(); return null; }
+  }catch(e){ fxNote('cast-failed', { card:key, error:String(e&&e.message||e) }, true); fxSkip(); return null; }
 }
 // at a routed card's sprite moment: does the clip own it? If not, the caller draws the classic sprite (and the clip stands down)
 function fxOwnsMoment(cardId, fire){
-  const r=FX.run, rt=FX.routes && FX.routes[cardId];
+  const r=FX.run, rt=fxRoute(cardId);   // WAVE1-CLIPS-1 batch 3: a seat key (sanjivani:opp) resolves to its own route
   if(!r || !rt || FX.owner!==cardId || r.done) return false;
   if(r.log.loadErrors.length || r.log.drawError){ fxNote('fell-back', { card:cardId, why:'the clip failed before its moment' }, true); fxSkip(); return false; }
   if(rt.moment==='play'){ FX.pendingFire=fire||null; return true; }   // the moment IS the cast: the decode is still in flight — a failure fires the sprite late (fxOnError)
@@ -12563,9 +12590,10 @@ function fxBeatFrom(ev){
 // A clip that fails or stands down releases the wait at once; a frame clock that stops cannot hold it past the planned impact + 400 ms.
 function fxImpactFlush(){ const w=FX.impactWaiters; FX.impactWaiters=[]; (w||[]).forEach(f=>{ try{ f(); }catch(e){} }); }
 function fxImpactWait(c, ms){
-  const r=FX.run, rt=c && FX.routes && FX.routes[c.id], sp=c && FX.specs[c.id], k=sp && sp.contract;
-  if(r && !r.done && rt && FX.owner===c.id && k && k.trigger!=='play' && !r.log.loadErrors.length && !r.log.drawError && k.castHoldMs>ms) return cDelay(k.castHoldMs);   // WAVE1-CLIPS-1 REBUILD: a whole clip whose beat comes on a LATER event (Nagastra's tokens) holds the play beat for its lead, so that event lands on the clip's beat frame
-  if(!r || r.done || !rt || FX.owner!==c.id || !k || k.trigger!=='play' || r.log.loadErrors.length || r.log.drawError) return cDelay(ms);
+  const ck=(c && FX.owner===c.id+':opp') ? FX.owner : (c && c.id);   // WAVE1-CLIPS-1 batch 3: the top seat's clip of this card
+  const r=FX.run, rt=c && fxRoute(ck), sp=c && FX.specs[ck], k=sp && sp.contract;
+  if(r && !r.done && rt && FX.owner===ck && k && k.trigger!=='play' && !r.log.loadErrors.length && !r.log.drawError && k.castHoldMs>ms) return cDelay(k.castHoldMs);   // WAVE1-CLIPS-1 REBUILD: a whole clip whose beat comes on a LATER event (Nagastra's tokens) holds the play beat for its lead, so that event lands on the clip's beat frame
+  if(!r || r.done || !rt || FX.owner!==ck || !k || k.trigger!=='play' || r.log.loadErrors.length || r.log.drawError) return cDelay(ms);
   const ic=(r.plan.cues||[]).find(q=>q.cue==='impact'), left=ic ? ic.t-(performance.now()-r.t0) : 0;
   return new Promise(res=>{ let fin=false; const go=()=>{ if(fin) return; fin=true; clearTimeout(t); res(); };
     const t=setTimeout(()=>{ fxNote('impact-wait-cap', { card:c.id }); go(); }, Math.max(0, left)+400);
@@ -12802,7 +12830,7 @@ function prefetchFactionPool(faction){
       for(const d of list){
         const id=d && d.id; if(!id || seen[id]) continue; seen[id]=1;
         if(FX.routes && FX.routes[id]){
-          if(!fxReady(id)) fxPrefetch(id);
+          const sk=FX.routes[id].opp ? id+':opp' : id; if(!fxReady(sk)) fxPrefetch(sk);   // WAVE1-CLIPS-1 batch 3: the pool is always the OPPONENT's, so a route with a seat clip fetches its top-seat clip (Sanjivani's, for an Asura opponent)
           if(FX.routes[id].drain && !fxReady(id+':drain')) fxPrefetch(id+':drain');   // Venom Strike's flood rides with its card
         }
         if(MF.reg && MF.reg[id]){ if(!mfReady(id, 256)) landing.push(mfPrefetch(id, 256)); }   // 256 FIRST, always — the cheap pool that guarantees a first cast
@@ -13058,7 +13086,7 @@ function reBoardUids(g){ const s=new Set(); for(const pi of [ME, OPP]){ const p=
 // PASHU-ORDER-1 (owner rulings R1–R8, 22 Nov 2026) — THE HELD PLAY: Brahmastra and Pashupatastra; Agneyastra and Nagastra from WAVE1-CLIPS-1. The board from before the
 // play shows through the opponent's showcase and the cast, and moves forward one event at a time on each event's own beat (the
 // round-end road's held copy, reused). The engine is untouched; the copy is display only and the live board wins at the end.
-const HELD_PLAYS={ 'Brahmastra':1, 'Pashupatastra':1, 'Agneyastra':1, 'Nagastra':1, 'Pavamana':1, 'Tamasa':1, 'Dharma Kavacha':1 };   // WAVE1-CLIPS-1 (owner ruling, 25 Nov 2026): Agneyastra's damage and Nagastra's Venom tokens wait for their own beat too — the clip's impact frame (f003 / f032) or, not ready, the classic effect at the same beat
+const HELD_PLAYS={ 'Brahmastra':1, 'Pashupatastra':1, 'Agneyastra':1, 'Nagastra':1, 'Pavamana':1, 'Tamasa':1, 'Dharma Kavacha':1, 'Sanjivani Corruption':1 };   // WAVE1-CLIPS-1 (owner ruling, 25 Nov 2026): Agneyastra's damage and Nagastra's Venom tokens wait for their own beat too — the clip's impact frame (f003 / f032) or, not ready, the classic effect at the same beat
 function heldPlayOf(evs){ const p=(evs||[]).find(e=>e.type==='play'); return (p && HELD_PLAYS[p.abilityName]) ? p : null; }
 // the display copy of ANY board, a staked view included (copied, never changed in place); never the events or the log
 function heldCopyAny(g){ if (!g) return null; const seen=new Map(), o={}; for (const k in g){ if (k==='events' || k==='log') continue; o[k]=reCopy(g[k], seen); } return o; }
@@ -13081,6 +13109,14 @@ function heldStep(g, ev, gone, live, next, atBeat){
   if (ev.type==='play' && HELD_SILENT[ev.abilityName]){ if (atBeat) heldSilent(g, ev, live); return; }   // WAVE1-CLIPS-1 batch 2: nothing at the start of the play beat; the effect at its end
   if (ev.type==='shield'){ for (const u of (ev.targetUids||[])){ const f=heldFind(g,u); if (f){ const P=g.players[f.pi]; P.shieldUids=P.shieldUids||[]; if (P.shieldUids.indexOf(u)<0) P.shieldUids.push(u); } } return; }   // WAVE1-CLIPS-1 batch 2: an AI's Dharma Shield (Kavacha raises two) lands on its own beat
   const T=ev.targetUids||[];
+  if (ev.type==='passive' && ev.abilityName==='Sanjivani Corruption'){   // WAVE1-CLIPS-1 batch 3: the stolen Unit leaves the loser's DISCARD for the END of the caster's row, at its printed power with its markers cleared (engine castMantra 'sanjivani': u.power=u.base; aegis/revivedShield/venom/asleep/doomed/revealPending cleared; pl.units.push)
+    for (const u of T){ if (heldFind(g,u)) continue; let pi=-1, lc=null;
+      for (const q of [ME, OPP]){ const x=((live && live.players[q] && live.players[q].units) || []).find(c=>c && c.uid===u); if (x){ pi=q; lc=x; break; } }
+      if (pi<0) continue;
+      const c=reCopy(lc, new Map()); c.power=c.base; c.aegis=false; c.revivedShield=false; c.venom=0; c.asleep=false; c.doomed=false; c.revealPending=false;
+      for (const q of [ME, OPP]){ const d=g.players[q].discard; const i=d ? d.findIndex(x=>x && x.uid===u) : -1; if (i>=0) d.splice(i,1); }
+      g.players[pi].units.push(c); }
+    heldAlignTokens(g, live); return; }
   if (ev.type==='damage' && (ev.abilityName==='Kumbhakarna' || ev.abilityName==='Kalanemi')){   // engine onTurnStart: the waking card's own flag clears before its sweep (no event of its own)
     const f=T.map(u=>heldFind(g,u)).find(Boolean);
     if (f) for (const k of g.players[1-f.pi].units) if (!k.ghost){ if (ev.abilityName==='Kumbhakarna' && k.id==='kumbha') k.asleep=false; if (ev.abilityName==='Kalanemi' && k.id==='kalanemi') k.revealPending=false; }
