@@ -330,5 +330,12 @@
     "bindings": 1,
     "sha256": "1826110030f21a04900a7b43780b6ba0f8cce102addf81fcf8424663e8503a83",
     "scheme": "v2"
+  },
+  {
+    "date": "2026-12-24",
+    "codes": 4,
+    "bindings": 1,
+    "sha256": "1826110030f21a04900a7b43780b6ba0f8cce102addf81fcf8424663e8503a83",
+    "scheme": "v2"
   }
 ]
