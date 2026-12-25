@@ -7326,11 +7326,12 @@ function startGame(p0Faction, p1Faction){
   Audio2.playTrack('battle');   // crossfade menu → battle music (~1.5s) — music at mulligan
   conchPending=true;            // arm the once-per-match conch; it fires at ROUND 1 START (first pump), not during the mulligan
   showRealmIntro();
+  try{ clMatch(currentFactions.p0, currentFactions.p1); }catch(e){}   // CLIP-LOAD-1: the match's packs first
   render();
   VFX.init(); VFX.resize();      // size the impact-VFX canvas to the now-visible board
   applyVfxQuality();   // T90: resolve the player's VFX-quality rung before the fetch
   armVfxPreload();     // GROWTH-1 #16 (owner ruling 2026-11-06): the painted kit loads AFTER the first playable turn (pump), never ahead of it — the first match must be playable fast on 4G; the procedural fallback covers the gap (T67's own law)
-  VFX.loadMatchSheets(currentFactions.p0, currentFactions.p1);   // T81: lazy — only THIS match's factions' landing sheets (+ the Deva row plates if a Deva is in the match). Loads during the mulligan window.
+  clSheets(currentFactions.p0, currentFactions.p1);   // CLIP-LOAD-1: behind the packs. T81: lazy — only THIS match's factions' landing sheets (+ the Deva row plates if a Deva is in the match). Loads during the mulligan window.
   beginMulligan();          // play begins when the player confirms their opening hand
   try{ guideMatchStart(); }catch(e){}   // GUIDE-1
 }
@@ -7517,7 +7518,9 @@ function renderFselTiles(){
 function fselSyncStart(){                                   // BEGIN is gated on a PLAYER faction being chosen
   const b=$('fselstart'); if(b) b.disabled = !fselChoice.p0;
   if(fselFirst) fselFirstSync();
+  try{ clPick(fselChoice.p0, fselChoice.p1); }catch(e){}   // CLIP-LOAD-1: the army is picked → its packs start now
 }
+addEventListener('resize', ()=>{ clearTimeout(CL.rt); CL.rt=setTimeout(()=>{ if(!$('factionselect').classList.contains('hidden')) clPick(fselChoice.p0, fselChoice.p1); }, 250); });   // CLIP-LOAD-1: a turned or resized window may need the other pack size
 /* ONBOARD-1 — the one-step screen: the four army cards, then the enemy line and the difficulty line once an army is chosen */
 function renderFselFirst(){
   const g=$('fsel-army'); if(!g) return; g.innerHTML='';
@@ -9988,7 +9991,7 @@ function startStoryChapter(id){
   $('logbody').innerHTML=''; $('loglast').textContent=''; $('logdrawer').classList.remove('open');
   applyFactionTheme(); applyRealmBoard(G.realm); makeEmbers(); battleStageStart();   // T42
   Audio2.musicDuck(false); Audio2.playTrack('battle'); conchPending=true;   // release the intro duck INTO the menu→battle crossfade (the crossfade + conch stay the hinge)
-  showRealmIntro(); render(); VFX.init(); VFX.resize(); applyVfxQuality(); armVfxPreload(); VFX.loadMatchSheets(currentFactions.p0, currentFactions.p1);   // T81 lazy match sheets at story-match start; the T67 sprite kit — GROWTH-1 #16: deferred to the first playable turn, as quick play
+  showRealmIntro(); try{ clMatch(currentFactions.p0, currentFactions.p1, 'story'); }catch(e){} render(); VFX.init(); VFX.resize(); applyVfxQuality(); armVfxPreload(); clSheets(currentFactions.p0, currentFactions.p1);   // T81 lazy match sheets at story-match start; the T67 sprite kit — GROWTH-1 #16: deferred to the first playable turn, as quick play
   if (G.mulliganCount>0) storyBeginMulligan();   // ch4/ch5: run the mulligan phase (teaches it) with the pre-match Brihaspati line
   else pump();                                   // ch1–3 (mulligan:0): straight into round 1 (player-first via storyRng)
 }
@@ -12384,7 +12387,8 @@ async function playEvent(ev, snap, evs=[]){   // T83: evs = this action's event 
    MEMORY (E1): the player holds at most one clip decoded at a time and releases it when the clip ends; compressed atlas bytes
    are prefetched when a routed card enters a hand that this page can see, and decoded only on the cast. */
 const FX = { base:'https://sangbaran-purr.github.io/divya-yuddha/assets/manifest/', routes:null, registry:null, boot:null, specs:{}, specP:{}, rung:{}, blobs:{}, blobP:{}, run:null, owner:null, snap:null,
-             pendingFire:null, raf:0, player:null, diag:[] };
+             pendingFire:null, raf:0, player:null, diag:[],
+             gen:{}, abort:{} };   // CLIP-LOAD-1: a dropped pack's generation, and the means to cancel its download
 function fxNote(kind, detail, loud){   // quiet by default: kept for asserting and inspecting; a real cast failure also warns
   const d=Object.assign({ kind, at: Date.now() }, detail||{}); FX.diag.push(d); if(FX.diag.length>50) FX.diag.shift();
   try{ if(BLog){ (BLog.fx=BLog.fx||[]).push(d); } }catch(e){}
@@ -12455,25 +12459,28 @@ function fxVeilPlace(seat){ const el=$('fxveil'); if(!el || !el.style) return; c
 function fxSpec(cardId){
   if(FX.specP[cardId]) return FX.specP[cardId];
   const rt=fxRoute(cardId); if(!rt || !window.EffectClip) return Promise.resolve(null);
-  const hi=fxHiPick(rt); FX.rung[cardId]=hi ? 'hi' : 'normal';
+  const hi=clBoard(()=>fxHiPick(rt)), gen=FX.gen[cardId]||0; FX.rung[cardId]=hi ? 'hi' : 'normal';   // CLIP-LOAD-1: asked of the board as this window lays it out, shown or not yet shown
   const murl=fxUrl(hi ? rt.hi : rt.spec);   // WAVE1-CLIPS-1 FINAL ruling 5: the large-screen set where the plate is drawn wider than hiAbovePx
   if(!assetRetryAllowed(murl)) return Promise.resolve(null);   // EXPORT-5: a failed spec waits out its backoff
   FX.specP[cardId] = fetch(murl).then(r=>{ if(!r.ok) throw new Error('manifest '+r.status); return r.json(); }).then(m=>{
     if(m.class==='effect-chain') return Promise.all(m.clips.map(c=>{ const u=fxUrl(c.manifest, murl); return fetch(u).then(r=>{ if(!r.ok) throw new Error('clip manifest '+r.status); return r.json(); }).then(cm=>{ cm.__url=u; return cm; }); }))
       .then(clips=>{ const v=EffectClip.validateChain(m, clips); if(!v.ok) throw new Error(v.errors.join('; ')); return { class:'effect-chain', chain:m, clips, cardId:m.cardId, __url:murl }; });
     const v=EffectClip.validate(m); if(!v.ok) throw new Error(v.errors.join('; ')); m.__url=murl; return m;
-  }).then(s=>{ FX.specs[cardId]=s; return s; }).catch(e=>{ delete FX.specP[cardId]; fxNote('spec-failed', { card:cardId, error:String(e&&e.message||e) }, true); assetRetryFail(murl, 'spec', fxNote); return null; });
+  }).then(s=>{ if((FX.gen[cardId]||0)!==gen) return null; FX.specs[cardId]=s; return s; }).catch(e=>{ if((FX.gen[cardId]||0)!==gen) return null; delete FX.specP[cardId]; fxNote('spec-failed', { card:cardId, error:String(e&&e.message||e) }, true); assetRetryFail(murl, 'spec', fxNote); return null; });
   return FX.specP[cardId];
 }
 const fxClips = (spec)=> spec ? (spec.class==='effect-chain' ? spec.clips : [spec]) : [];
 const fxAtlasUrl = (m)=> fxUrl(m.atlas, m.__url);
 // the compressed bytes only — decoding waits for the cast (E1)
 function fxPrefetch(cardId){
-  return fxSpec(cardId).then(spec=>{ if(!spec) return null;
+  const gen=FX.gen[cardId]||0;
+  return fxSpec(cardId).then(spec=>{ if(!spec || (FX.gen[cardId]||0)!==gen) return null;   // CLIP-LOAD-1: dropped while its manifest was in flight
     return Promise.all(fxClips(spec).map(m=>{ const u=fxAtlasUrl(m); if(FX.blobP[u]) return FX.blobP[u];
       if(!assetRetryAllowed(u)) return null;   // EXPORT-5: a failed or evicted atlas waits out its backoff
-      FX.blobP[u]=fetch(u).then(r=>{ if(!r.ok) throw new Error('atlas '+r.status); return r.blob(); }).then(b=>{ FX.blobs[u]=b; return b; })
-        .catch(e=>{ delete FX.blobP[u]; fxNote('prefetch-failed', { card:cardId, error:String(e&&e.message||e) }, true); assetRetryFail(u, 'fetch', fxNote); return null; });
+      const ac=typeof AbortController==='function' ? new AbortController() : null; if(ac) FX.abort[u]=ac;
+      const p=FX.blobP[u]=fetch(u, ac ? { signal:ac.signal } : undefined).then(r=>{ if(!r.ok) throw new Error('atlas '+r.status); return r.blob(); }).then(b=>{ if(FX.blobP[u]===p) FX.blobs[u]=b; return b; })
+        .catch(e=>{ if(FX.blobP[u]!==p) return null;   // CLIP-LOAD-1: cancelled, not failed — no note, no backoff
+          delete FX.blobP[u]; fxNote('prefetch-failed', { card:cardId, error:String(e&&e.message||e) }, true); assetRetryFail(u, 'fetch', fxNote); return null; });
       return FX.blobP[u]; })); });
 }
 // hand-entry prefetch: a routed card in any hand this page can see (called from render; idempotent and cheap)
@@ -12488,6 +12495,120 @@ function fxPrefetchHands(){
 }
 // every clip of the spec has its compressed bytes in hand → the cast can start the clip; otherwise the sprite plays
 const fxReady = (cardId)=>{ const s=FX.specs[cardId]; return !!(s && fxClips(s).every(m=>FX.blobs[fxAtlasUrl(m)])); };
+/* ══ CLIP-LOAD-1 (owner rulings, 22 Dec 2026) — PACKS FIRST ═══════════════════════════════════════════════════════════
+   At match start the page used to ask for ~28 MB at once, the effect packs (10% of it) among the last to land. Now:
+   · THE PICK: when an army is picked the packs of that match start downloading — every routed card of the player's deck and of the
+     opponent's pool, the right seat's clip; on the wire, when the start message names both armies. A changed pick drops what is no longer
+     wanted (the download is cancelled, the bytes forgotten: a dropped pack is never "ready").
+   · THE QUEUE: the painted sheets and the Hero figures wait until the match's packs have arrived or failed, never longer than
+     CL_LIMIT_MS from the match start. Card art, the board and the sounds keep their place.
+   · NO SHEET IS CONVERTED WHILE A CLIP OR A FIGURE PLAYS: the VFX module converts a sheet in its image's onload (25-65 ms of main thread).
+     The page hands the module the images it asks for during loadMatchSheets, so it can hold that onload until the clip ends — then one sheet
+     at a time, those the last play named first. The module's bytes are untouched.
+   · NEVER STARVED: a play whose own sheets are still waiting starts them at once; a landed one is converted before the play's first beat;
+     nothing is held past CL_HOLD_MS. A miss draws the simpler procedural effect, as an unloaded sheet always has.
+   Reduced motion plays no clip: nothing is asked for early and nothing waits. The Daily Puzzle loads exactly what it did (only the hold applies). */
+const CL_LIMIT_MS=20000;   // the longest the sheets and figures wait for the packs, from the match start (owner ruling, 23 Dec 2026)
+const CL_HOLD_MS=12000;    // the longest a landed sheet waits for a clip to end (the longest clip is ~5 s): a stalled clip cannot keep it
+const CL_LANES=4;         // the waiting sheets go out this many at a time: all 28 at once took the line from the card art
+const CL={ live:0, rung:0, keys:[], pick:0, match:0, hold:null, wait:[], after:[], landed:[], timer:null, need:[], measuring:false };
+// run f with the board laid out as this window will lay it out in a match: the battle screen shown but invisible, one card's room in the hand
+// (an empty hand makes the board ~165 px taller and would pick the wrong pack). Synchronous — nothing of it is ever painted.
+function clBoard(f){
+  const h=$('hudwrap'), d=$('hand'); if(CL.measuring || !h || !h.classList || !d || !d.querySelector) return f();
+  const hid=h.classList.contains('hidden'), bare=!d.querySelector('.hc'); if(!hid && !bare) return f();
+  const vis=h.style.visibility; let c=null; CL.measuring=true;
+  try{ if(hid){ h.style.visibility='hidden'; h.classList.remove('hidden'); } if(bare){ c=document.createElement('div'); c.className='hc'; d.appendChild(c); } return f(); }
+  finally{ if(c) c.remove(); if(hid){ h.classList.add('hidden'); h.style.visibility=vis; } CL.measuring=false; }
+}
+function fxDrop(key){   // forget a pack: cancel its download, never leave it marked ready
+  FX.gen[key]=(FX.gen[key]||0)+1;
+  for(const m of fxClips(FX.specs[key])){ const u=fxAtlasUrl(m), a=FX.abort[u]; delete FX.abort[u]; delete FX.blobP[u]; delete FX.blobs[u]; if(a) a.abort(); }
+  delete FX.specs[key]; delete FX.specP[key]; delete FX.rung[key];
+}
+// the packs a match can play: the routed cards of the player's deck (as startGame will build it) and of the opponent's launch pool
+function clKeys(mine, theirs, wire){
+  const launch=(f)=>(DECKS[f]||[]).filter(c=>!c.wave), out=[];
+  const wd=(!wire && mine && theirs) ? buildWaveDeck(mine, theirs) : null;
+  const deck=wd ? (DECKS[mine]||[]).filter(c=>wd.p0Deck.indexOf(c.n)>=0) : launch(mine);
+  const add=(cards, seat)=>{ for(const c of cards) if(FX.routes && FX.routes[c.id]){ out.push(fxSeatKey(c.id, seat)); if(FX.routes[c.id].drain) out.push(c.id+':drain'); } };
+  add(deck, ME); add(launch(theirs), OPP); return [...new Set(out)];
+}
+function clHandKeys(){ const out=[]; G.players.forEach((p,i)=>(p.hand||[]).forEach(c=>{ if(c && FX.routes && FX.routes[c.id]){ out.push(fxSeatKey(c.id, i)); if(FX.routes[c.id].drain) out.push(c.id+':drain'); } })); return [...new Set(out)]; }
+function clRequest(keys){
+  return clBoard(()=>{
+    CL.keys.filter(k=>keys.indexOf(k)<0).forEach(fxDrop);
+    keys.forEach(k=>{ if(FX.specP[k] && FX.rung[k]!==(fxHiPick(fxRoute(k)) ? 'hi' : 'normal')) fxDrop(k); });   // the window changed since the pick: the other pack is the right one now
+    CL.keys=keys; return keys.map(k=>fxPrefetch(k)); });
+}
+// the pick (an opponent still "random" or unchosen adds nothing until the match starts)
+function clPick(mine, theirs){
+  if(!mine || reducedMotion()) return;
+  const id=++CL.pick; fxBoot().then(()=>{ if(CL.pick===id && FX.routes) clRequest(clKeys(mine, DECKS[theirs] ? theirs : null)); });
+}
+// the match begins: ask for its packs (those the pick already asked for are not asked for again) and hold the sheets and figures behind them
+function clMatch(mine, theirs, road){
+  const id=++CL.match; CL.pick++; clEndHold(); CL.after.splice(0).forEach(w=>w(false)); CL.need=[];
+  CL.live=0; CL.rung=0; CL.wait.splice(0).forEach(x=>x.drop());   // a sheet the last match never started: the module is told it did not load, so this match can ask again
+  if(reducedMotion()) return;
+  CL.hold={ id, at:performance.now(), t:setTimeout(()=>clRelease(id, 'limit'), CL_LIMIT_MS) };
+  fxBoot().then(()=>{ if(CL.match!==id || !FX.routes) return null; return Promise.all(clRequest(road==='story' ? clHandKeys() : clKeys(mine, theirs, road==='wire'))); })
+    .then(()=>clRelease(id, 'packs'), ()=>clRelease(id, 'packs'));   // a failed pack resolves too (its own backoff owns the retry)
+}
+function clEndHold(){ if(CL.hold){ clearTimeout(CL.hold.t); CL.hold=null; } }
+function clRelease(id, why){
+  if(!CL.hold || CL.hold.id!==id) return;
+  fxNote('packs-first', { why, ms:Math.round(performance.now()-CL.hold.at) }); clEndHold();
+  clPump();
+  CL.after.splice(0).forEach(w=>w(true)); try{ mfPrefetchHands(CL.rung); }catch(e){}
+}
+function clPump(){ while(!CL.hold && CL.live<CL_LANES && CL.wait.length) CL.wait.shift().go(); }
+function clAfter(f){ return CL.hold ? new Promise(res=>CL.after.push(run=>res(run ? f() : null))) : f(); }
+function clSheets(facA, facB){ clGate(()=>VFX.loadMatchSheets(facA, facB), !!CL.hold); }
+// the images the VFX module creates during load() report their arrival here first; with wait, their downloads are kept back too
+const clKeyOf=(u)=>(/vfx_(\w+)\.png/.exec(u)||[])[1];
+function clGate(load, wait){
+  const I=window.Image; if(typeof I!=='function') return load();
+  window.Image=function(){ const im=new I(); let fn=null;
+    Object.defineProperty(im, 'onload', { configurable:true, get:()=>fn, set:(f)=>{ fn=f; } });
+    im.addEventListener('load', ()=>{ if(fn) clLanded(im, fn); });
+    if(wait) try{ Object.defineProperty(im, 'src', { configurable:true, get:()=>'', set:(u)=>{ CL.wait.push({ key:clKeyOf(u), go:()=>{ const m=CL.match, next=()=>{ if(CL.match===m){ CL.live--; clPump(); } }; CL.live++; im.addEventListener('load', next); im.addEventListener('error', next); delete im.src; im.src=u; }, drop:()=>{ if(im.onerror) im.onerror(); } }); } }); }catch(e){}   // an image that cannot be held loads at once (fail-open)
+    return im; };
+  try{ return load(); } finally{ window.Image=I; }
+}
+// a clip or a Hero figure is on the screen (one that has failed is not: its classic effect must find its sheet)
+function clPlaying(){ const r=FX.run; return !!((r && !r.done && !(r.log && (r.log.loadErrors.length || r.log.drawError))) || (MF.runner && !MF.runner.done)); }
+function clLanded(im, fn){
+  if(!clPlaying()){ fn(); return; }
+  CL.landed.push({ fn, key:clKeyOf(im.src), rung:VFX.currentRung(), at:performance.now() });
+  if(!CL.timer) CL.timer=setInterval(clDrain, 60);
+}
+function clConvert(i){ const x=CL.landed.splice(i, 1)[0]; if(x.rung===VFX.currentRung()){ try{ x.fn(); }catch(e){} } }   // a sheet of a quality no longer in use is let go
+function clDrain(){   // one sheet a turn, the last play's own first
+  if(CL.landed.length && (!clPlaying() || performance.now()-CL.landed[0].at>=CL_HOLD_MS)) clConvert(Math.max(0, CL.landed.findIndex(x=>CL.need.indexOf(x.key)>=0)));
+  if(!CL.landed.length){ clearInterval(CL.timer); CL.timer=null; }
+}
+// the sheets one action's events draw: { must } at once, { spare } only if its ready clip should fail
+function clNeeds(evs){
+  const must=[], spare=[], plate=(id, seat)=>(FX.routes && FX.routes[id] && fxReady(fxSeatKey(id, seat)) ? spare : must).push(...(PZ_PLAY_SHEETS[id]||[]));
+  for(const e of (evs||[])){
+    if(e.type==='damage' || e.type==='buff' || e.type==='shield') must.push(e.type);
+    if(e.type==='token' || e.type==='venom') must.push('venom');
+    if(e.abilityName==='Chaos Surge') must.push('chaos_wash', 'chaos_mark');
+    if(e.type==='play'){ const c=findCardByUid(e.sourceUid); if(!c) continue; const seat=playSeatOf(e.sourceUid), f=G.players[seat].faction;
+      if(c.t==='unit' || c.t==='hero') must.push(PZ_LANDING[f]);
+      if(c.t==='hero' && f==='devas') must.push(PZ_HERO_ENTRY[c.id]||'deva_hero_entry');
+      plate(c.id, seat); }
+    else if(e.abilityName && CARD_BY_NAME[e.abilityName]) plate(CARD_BY_NAME[e.abilityName].id, (evs[0].type==='play' ? playSeatOf(evs[0].sourceUid) : ME));   // a plate a later beat draws (a crown, a revival, a drain)
+  }
+  return { must:[...new Set(must)], spare:[...new Set(spare)] };
+}
+function clLand(keys){ for(let i=CL.landed.length-1;i>=0;i--) if(keys.indexOf(CL.landed[i].key)>=0) clConvert(i); }
+function clPlay(evs){   // called once per action, before its first beat
+  const n=clNeeds(evs); CL.need=n.must.concat(n.spare); if(!n.must.length) return;
+  for(let i=CL.wait.length-1;i>=0;i--) if(n.must.indexOf(CL.wait[i].key)>=0) CL.wait.splice(i, 1)[0].go();
+  if(!clPlaying()) clLand(n.must);
+}
 // decode one atlas from its prefetched bytes and bake the game's luminance alpha (the T72 bakeAlpha contract)
 async function fxLoadAtlas(m){
   const u=fxAtlasUrl(m);
@@ -12524,7 +12645,7 @@ function fxPlayer(){
     // EXPORT-5: past the cap the clip stands down; a sprite held for the cast (the play-moment routes) now waits for the beat itself
     onBeatLateCap: ()=>{ fxNote('beat-late-cap', { card:FX.owner }); if(FX.pendingFire){ FX.capFire=FX.pendingFire; FX.pendingFire=null; } },
     // EXPORT-6 (ruling A): the ready-anchored rise was not decoded by the cast beat's settle — it stood down, and the classic surge fires ONCE
-    onArmingLate: ()=>{ fxNote('arming-late', { card:FX.owner }); const f=FX.pendingFire; FX.pendingFire=null; if(f){ try{ f(); }catch(e){} fxNote('fell-back', { card:FX.owner, why:'the rise was not decoded by the cast beat\'s settle — the classic surge fired' }); } } });
+    onArmingLate: ()=>{ fxNote('arming-late', { card:FX.owner }); const f=FX.pendingFire; FX.pendingFire=null; if(f){ try{ clLand(CL.need); f(); }catch(e){} fxNote('fell-back', { card:FX.owner, why:'the rise was not decoded by the cast beat\'s settle — the classic surge fired' }); } } });
   return FX.player;
 }
 function fxTick(){
@@ -12573,7 +12694,7 @@ function fxOnError(e){
   fxVeilOff(); if(FX.atImpact) FX.atImpact(); fxImpactFlush();   // WAVE1-CLIPS-1: a clip that fails releases a held step waiting for its impact cell at once
   const card=FX.owner; fxNote('clip-error', { card, error:String(e&&e.message||e) }, true);
   const fire=FX.pendingFire; FX.pendingFire=null;
-  if(fire){ try{ fire(); }catch(x){} fxNote('fell-back', { card, why:'the clip failed after its cast — the classic sprite fired late' }); }
+  if(fire){ try{ clLand(CL.need); fire(); }catch(x){} fxNote('fell-back', { card, why:'the clip failed after its cast — the classic sprite fired late' }); }
 }
 // EXPORT-5: the game's real beat for the routed cast — the event the contract names (Vajra/Brahmastra destroy, Pashupatastra damage,
 // Sudarshana's passive bite), heard once at the top of its beat. A clip that is holding lands its impact on it; a clip past the cap has stood
@@ -12582,7 +12703,7 @@ function fxBeatFrom(ev){
   const w=FX.beatWant; if(!w || !ev || ev.type!==w.trigger || ev.abilityName!==w.abilityName) return;
   FX.beatWant=null;
   const heard = FX.player && FX.run && !FX.run.done ? FX.player.beat() : false;
-  if(!heard && FX.capFire){ const f=FX.capFire; FX.capFire=null; try{ f(); }catch(e){} fxNote('fell-back', { card:FX.owner, why:'the beat came after the cap — the classic sprite took it' }); }
+  if(!heard && FX.capFire){ const f=FX.capFire; FX.capFire=null; try{ clLand(CL.need); f(); }catch(e){} fxNote('fell-back', { card:FX.owner, why:'the beat came after the cap — the classic sprite took it' }); }
 }
 // WAVE1-CLIPS-1 batch 2 — A PLAY-TRIGGERED CLIP OWNS ITS OWN BEAT. Pavamana, Tamasa and Dharma Kavacha carry no later engine event to hang a beat on,
 // so their play beat (the cast's hold) ends on the animation frame that draws the clip's impact cell — the white ring, the dome's slam, the domes
@@ -12758,10 +12879,11 @@ function mfPrefetch(id, rung){
       .catch(e=>{ delete MF.blobP[u]; mfNote('prefetch-failed', { card:id, rung, error:String(e&&e.message||e) }, true); assetRetryFail(u, 'fetch', mfNote); return null; });
     return MF.blobP[u]; });
 }
-function mfPrefetchHands(){
+function mfPrefetchHands(at){
   if(MF.reg===null && !MF.boot) mfBoot();
   if(!MF.reg || !G || !G.players) return;
-  const want=mfLayoutRung();   // the layout's implied rung (256 until a board card can be measured)
+  const want=at || mfLayoutRung();   // the layout's implied rung (256 until a board card can be measured)
+  if(CL.hold){ CL.rung=want; return; }   // CLIP-LOAD-1: the figures wait behind the match's packs; a Hero's own play still asks at once. The size is kept from this render, where every card is at rest — the release can land while one is lifted a few percent, enough to ask a phone for the 512 set
   for(const pl of G.players) for(const c of (pl.hand||[])) if(c && MF.reg[c.id]){
     if(!MF.specP[c.id]) mfPrefetch(c.id, want);
     else if(MF.specs[c.id] && !MF.blobP[mfAtlasUrl(MF.specs[c.id], want)] && !MF.blobs[mfAtlasUrl(MF.specs[c.id], want)]) mfPrefetch(c.id, want);
@@ -12833,7 +12955,7 @@ function prefetchFactionPool(faction){
           const sk=FX.routes[id].opp ? id+':opp' : id; if(!fxReady(sk)) fxPrefetch(sk);   // WAVE1-CLIPS-1 batch 3: the pool is always the OPPONENT's, so a route with a seat clip fetches its top-seat clip (Sanjivani's, for an Asura opponent)
           if(FX.routes[id].drain && !fxReady(id+':drain')) fxPrefetch(id+':drain');   // Venom Strike's flood rides with its card
         }
-        if(MF.reg && MF.reg[id]){ if(!mfReady(id, 256)) landing.push(mfPrefetch(id, 256)); }   // 256 FIRST, always — the cheap pool that guarantees a first cast
+        if(MF.reg && MF.reg[id]){ if(!mfReady(id, 256)) landing.push((typeof clAfter==='function' ? clAfter : (f)=>f())(()=>mfPrefetch(id, 256))); }   // 256 FIRST, always — the cheap pool that guarantees a first cast
       }
       mfNote('faction-pool', { faction:faction, rung:256, want:want, cards:Object.keys(seen).length });
       // EXPORT-9 (B2) — AND THEN, ON A DESKTOP, THE RIGHT ONE. The 256 pool stands exactly as EXPORT-8 shipped it:
@@ -13294,6 +13416,7 @@ function runAction(mutate, opts={}){
   if (Story && Story.mode==='SUGGESTED' && opts.actor!==OPP) storyAfterPlayerAction(evs);   // SUGGESTED: advance the beat / arm the aside on each player commit
   if (Story && Story.mode==='FREE' && opts.actor!==OPP){ Story.holdLine=null; Story.holdInstruct=''; Story.shimmerDone=true; }   // FREE: dismiss the intro line + Artifact shimmer once the player acts
   try{ vsNoteCasts(evs, opts.actor); }catch(e){}   // EXPORT-6: record a Venom Strike cast (seat, round) — the staked view carries no venomStrike flag
+  try{ clPlay(evs); }catch(e){}   // CLIP-LOAD-1: this play's own sheets are never left waiting
   resetPowerBeat();   // new event beat — power-change blips coalesce within this batch
   const reSeq = (heldBefore && G.roundHistory.length>roundCountAtActionStart) ? { held:heldBefore, round:roundBefore, evs, snap, passedBefore, actor:opts.actor, rhBefore:roundCountAtActionStart } : null;   // RULES-FIX-1 1.1: this action ended a round → the ordered sequence
   // PASHU-ORDER-1: a Brahmastra or Pashupatastra play (motion on, mid-round) shows the board from before the play, moved one event at a time
@@ -13743,6 +13866,7 @@ function startWireMatch(st){
   resetChoreo();
   Story = null; setSeats(seat);
   Wire = { matchId: String(st.matchId), seq: 0, queue: [], pending: false, refused: (Wire && Wire.matchId === String(st.matchId)) ? Wire.refused : [], result: null, road: hasView ? 'staked' : 'free' };
+  try{ clMatch(hasView ? st.view.myFaction : (seat ? st.p1Faction : st.p0Faction), hasView ? st.view.oppFaction : (seat ? st.p0Faction : st.p1Faction), 'wire'); }catch(e){}   // CLIP-LOAD-1: both armies are known here first
   if (hasView) {
     // BW3b — THE STAKED ROAD: no seed exists, and the frame builds NO engine state. G is a read model of the server's
     //   view (viewToState), replaced on every wire:view. A resync / re-seat arrives here too (events: [] — render state).
@@ -13776,7 +13900,7 @@ function startWireMatch(st){
   $('logbody').innerHTML=''; $('loglast').textContent=''; $('logdrawer').classList.remove('open');
   applyFactionTheme(); applyRealmBoard(G.realm); makeEmbers(); battleStageStart();
   Audio2.playTrack('battle'); conchPending=true; showRealmIntro(); render();
-  VFX.init(); VFX.resize(); VFX.preloadSprites(); applyVfxQuality(); VFX.loadMatchSheets(currentFactions.p0, currentFactions.p1);
+  VFX.init(); VFX.resize(); VFX.preloadSprites(); applyVfxQuality(); clSheets(currentFactions.p0, currentFactions.p1);
   $('mullconfirm').disabled = false;
   if (!isViewState(G) || !G.players[ME].mulliganed) beginMulligan();   // a staked resync past the mulligan draws the board, not the modal
   else pump();
@@ -13951,7 +14075,7 @@ function pzLoad(P){
   $('realmname').textContent = REALM_INFO[G.realm].name; $('realmchip').classList.remove('hidden');   // the chip, without the realm sweep
   render();
   VFX.init(); VFX.resize(); VFX.preloadSprites(); VFX.applyQuality('auto');   // the device picks the rung
-  const sheets = pzSheetKeys(Pz.trig); VFX.loadSheets(sheets);
+  const sheets = pzSheetKeys(Pz.trig); clGate(()=>{ VFX.loadSheets(sheets); });
   const me1 = Pz, ids = [...new Set(Pz.trig.ids)];
   Promise.all([fxBoot(), mfBoot()]).catch(()=>null).then(()=>{   // the clip registry is known → prefetch now (render may have run before it), then say what loads
     if (Pz !== me1) return;
