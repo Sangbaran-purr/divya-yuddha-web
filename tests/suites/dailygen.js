@@ -166,12 +166,16 @@ function arithmetic(text) {
   const sentences = decoded.flatMap((t) => t.split(/(?<=\.) /)).filter((x) => x.length > 30);
   ok("N1 · no generated explanation sentence appears in plain text in any tracked file (" + sentences.length + " sentences, " + tracked.length + " files); the owner's plain file is not in the repo",
     sentences.every((s) => corpus.indexOf(s) < 0) && !/DAILY PUZZLE, [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} – [A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2} \d{4} — ANSWERS AND EXPLANATIONS \(GENERATED\)/.test(corpus));   // a written file's dated heading (batch.js's own template line is not one)
-  const runDates = ["2027-01-04", "2027-01-05"];
+  // the trial run's days come from the data: the first Monday and Tuesday after the last stored puzzle (PUZZLE-JOB-1,
+  // 2026-12-26 — fixed days in January 2027 were reached by the real puzzles, and the weekly job then stopped here every week)
+  let runMon = D.addDays(PUZZLES.map((p) => p.date).sort().pop(), 1);
+  while (new Date(runMon + "T00:00:00Z").getUTCDay() !== 1) runMon = D.addDays(runMon, 1);
+  const runDates = [runMon, D.addDays(runMon, 1)];
   const log = execFileSync(process.execPath, [path.join(SITE, "scripts", "daily-gen", "batch.js"), "--from", runDates[0], "--to", runDates[1], "--dry"], { cwd: SITE, encoding: "utf8" });
   const same = G.generate(runDates, PUZZLES);
   const secrets = same.flatMap((x) => [x.winner.play, x.winner.target && G.clean(x.winner.target)].filter(Boolean).concat(x.ex.text.split(/(?<=\.) /).filter((s) => s.length > 30)));
   ok("N2 · a run's LOG names no winning card, no target and no explanation — only each date with what the page shows anyway (a scheduled run's log is public)",
-    /2027-01-04/.test(log) && secrets.every((s) => log.indexOf(s) < 0), log.split("\n").slice(0, 3).join(" / "));
+    log.indexOf(runDates[0]) >= 0 && secrets.every((s) => log.indexOf(s) < 0), log.split("\n").slice(0, 3).join(" / "));
 
   // ═══ the owner's named breakages, applied to the generator's real source ═══
   console.log("\n── the breakages ──");

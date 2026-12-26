@@ -96,7 +96,7 @@ const SUITES = [
   // MINI-GAMES-1 R2: the Daily Puzzle PAGE — the real page in jsdom (controlled clock and store): UTC dates incl. +5:30
   // and -8, win / wrong / draw / reveal / missed day, storage blocked, no future puzzle, in-page solver = offline solver,
   // no plain answer or explanation in any served file.
-  { name: "daily",         file: path.join(__dirname, "suites", "daily.js"), chain: false, expect: 90 },   // Daily Puzzle Effects R2: +19 (the battle frame) · R3 tag style +1 · N2b +1 · DAILY-REVIEW-4 +4 (the discard strip DS1–DS4)
+  { name: "daily",         file: path.join(__dirname, "suites", "daily.js"), chain: false, expect: 99 },   // PUZZLE-JOB-1 +9 (puzzles filled in late, LP1–LP9) · Daily Puzzle Effects R2: +19 (the battle frame) · R3 tag style +1 · N2b +1 · DAILY-REVIEW-4 +4 (the discard strip DS1–DS4)
   // MINI-GAMES-2: SMRITI, the memory game — R1 rules (deal, animated-pair rule, tries, best, storage), R2 the animation player
   // (the game's manifest reader and Meghnad's pack pinned byte-for-byte; 256 px only; load/release), R3 the page (the board
   // waits on every Hero/Meghnad turn; reduced motion skips; layouts); every owner-named breakage applied and caught.
@@ -115,7 +115,7 @@ const SUITES = [
   // workflows), run for real in throwaway clones pushing to a throwaway bare repo: 28 days ready, the digest-commit clash
   // retried (never forced), exactly the vetoed day replaced, the watchdog's gap email, every rule in the job path, a log of
   // dates/counts/ids only; four owner-named breakages, each caught.
-  { name: "dailyjob",      file: path.join(__dirname, "suites", "dailyjob.js"), chain: false, expect: 25 },   // DAILY-REVIEW-4 +1 (J3b: the preview lists the discard piles)
+  { name: "dailyjob",      file: path.join(__dirname, "suites", "dailyjob.js"), chain: false, expect: 31 },   // PUZZLE-JOB-1 +6 (a red suite named J19/J20/B6, late days stamped J21/J22/B7) · DAILY-REVIEW-4 +1 (J3b: the preview lists the discard piles)
   // VEST-100-1 phase 1 part 1 (owner rulings 2026-11-27): the locker on the dashboard — off is byte-identical to HEAD for
   // three wallets × three off states; on: the Vested card's two parts, before listing / step 1 / step 24, Release, the feed.
   { name: "lockers",       file: path.join(__dirname, "suites", "lockers.js"), chain: true, expect: 51, capMs: 900000 },   // VEST-100-1 phase 1 site stage 2 (2026-12-01): +1 (O0 the shipped switch on) · VEST-100-1 part 2: +15 (RO 3, RL 9, RB 3 — the proceeds report) · part 3: +2 (L9c the live Release, RL10 the report fixes)

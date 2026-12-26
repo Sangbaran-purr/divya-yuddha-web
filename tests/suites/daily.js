@@ -203,6 +203,50 @@ async function main() {
     ok("AR6 · and an archive day then a new puzzle solved continues the streak (archive days neither break nor add): 1 → 2", D.streak(Object.assign({}, solvedOnArchive, { solved: { [last]: true, [D.addDays(last, 3)]: true } }), D.addDays(last, 3), more) === 2);
   });
 
+  // ═══ PUZZLES FILLED IN LATE (PUZZLE-JOB-1, owner rulings 2026-12-26): a day whose puzzle was not there on the day is never
+  // a missed day. The world below: days 0–9 solved on time; days 10–13 had no puzzle until day 13, when all four arrived
+  // stamped "published": day 13; from day 14 on every puzzle is on time ═══
+  await section("PUZZLES FILLED IN LATE", async () => {
+    const early = PUZZLES.slice(0, 10), LATE = PUZZLES.slice(0, 24).map((p, i) => (i >= 10 && i <= 13 ? Object.assign({}, p, { published: day(13) }) : p.published ? Object.assign({}, p, { published: undefined }) : p));
+    const ten = () => { const s = { v: 1, solved: {}, revealed: {}, best: 10 }; for (let i = 0; i < 10; i++) s.solved[day(i)] = true; return s; };
+    const plus = (...ks) => { const s = ten(); ks.forEach((k) => { s.solved[day(k)] = true; }); return s; };
+    const raw = JSON.stringify(ten()), store = () => ({ [D.STORE_KEY]: raw });
+    const shown = (dom) => doc(dom).getElementById("dd-streak").textContent, rawOf = (dom) => dom.window.localStorage.getItem(D.STORE_KEY);
+    const solveOn = async (dom, P) => { (await framed(dom)).try(lineOf(winnerOf(P))); await tick(); };
+
+    const back = pageAt(`${day(13)}T10:00:00Z`, { puzzles: LATE, store: store() }); await tick();
+    const next = pageAt(`${day(14)}T10:00:00Z`, { puzzles: LATE, store: store() }); await tick();
+    const rawBack = rawOf(back), rawNext = rawOf(next);
+    // (the page prints the streak only in the panel after a finished puzzle: before that, ask the page's own code and record)
+    const waiting = (dom, k) => doc(dom).getElementById("dd-after").hidden && dom.window.DY_DAILY.streak(stored(dom), day(k), LATE), wBack = waiting(back, 13), wNext = waiting(next, 14);
+    const seen = pageAt(`${day(14)}T10:00:00Z`, { puzzles: LATE, store: store(), q: `?d=${day(3)}` }); await tick(); await solveOn(seen, LATE[3]);
+    ok("LP1 · a 10-day streak still stands at 10 once the late puzzles are in and unsolved — on the day they arrive and on the day after; a player who finishes an earlier puzzle first sees 10 in the panel",
+      wBack === 10 && wNext === 10 && shown(seen) === "10" && !doc(seen).getElementById("dd-after").hidden && D.streak(ten(), day(12), early) === 10 && D.streak(ten(), day(13), LATE) === 10, wBack + " / " + wNext + " / " + shown(seen));
+    ok("LP2 · NOTHING STORED IS REWRITTEN: opening the page after the late fill leaves the browser's record byte for byte as it was", rawBack === raw && rawNext === raw);
+    await solveOn(back, LATE[13]); await solveOn(next, LATE[14]);
+    ok("LP3 · solving the day's own puzzle after the return makes it 11 — on the arrival day, or on the next day with the arrival day left unsolved; every earlier day stays in the record, best 11",
+      shown(back) === "11" && shown(next) === "11" && [[back, 13], [next, 14]].every(([p, k]) => JSON.stringify(stored(p)) === JSON.stringify(Object.assign(plus(k), { best: 11 }))), shown(back) + " / " + shown(next));
+    ok("LP4 · a day genuinely MISSED after the return ends the streak exactly as before (day 14 unplayed → 0 on day 15, whether or not the arrival day was solved); so does one missed before the gap",
+      D.streak(ten(), day(15), LATE) === 0 && D.streak(plus(13), day(15), LATE) === 0 && D.streak(plus(13), day(14), LATE) === 11
+        && (() => { const s = ten(); delete s.solved[day(9)]; return D.streak(s, day(13), LATE) === 0; })());
+    const gap = pageAt(`${day(11)}T10:00:00Z`, { puzzles: early, store: store() }); await tick();
+    await solveOn(gap, D.archiveFor(early, day(11)));
+    ok("LP5 · solving an ARCHIVE puzzle during the gap changes nothing: still 10, the record's days unchanged — and still 10 after the late fill",
+      /^You win the round/.test(said(gap)) && shown(gap) === "10" && JSON.stringify(stored(gap)) === raw && D.streak(stored(gap), day(13), LATE) === 10, said(gap) + " | " + shown(gap));
+    const old = pageAt(`${day(14)}T10:00:00Z`, { puzzles: LATE, store: store(), q: `?d=${day(11)}` }); await tick();
+    await solveOn(old, LATE[11]);
+    ok("LP6 · solving one of the LATE puzzles afterwards never lowers a streak (nor raises it): it plays as an earlier puzzle, still 10, the record unchanged",
+      / · an earlier puzzle$/.test(doc(old).getElementById("dd-date").textContent) && /^You win the round/.test(said(old)) && shown(old) === "10" && JSON.stringify(stored(old)) === raw, said(old) + " | " + shown(old));
+    const shownAnswer = ten(); D.markRevealed(shownAnswer, day(13), day(13));
+    ok("LP7 · 'Show me the answer' on the arrival day still ends the streak, that day and the next", D.streak(shownAnswer, day(13), LATE) === 0 && D.streak(shownAnswer, day(14), LATE) === 0);
+    const marked = PUZZLES.filter((p) => p.published !== undefined);
+    ok("LP8 · THE DATA: a 'published' stamp is a real UTC date, on or after its puzzle's own day (" + marked.length + " stamped) — a puzzle that was on time carries none, so its day can be missed",
+      marked.every((p) => /^\d{4}-\d{2}-\d{2}$/.test(p.published) && D.addDays(p.published, 0) === p.published && p.published >= p.date));
+    const src = R("play/daily/daily.js"), broken = (a, b) => { if (src.indexOf(a) < 0) throw new Error("breakage anchor gone"); const m = { exports: {} }; new Function("module", "exports", src.split(a).join(b))(m, m.exports); return m.exports; };
+    const RULE = "return !!p.published && p.date <= p.published;", none = broken(RULE, "return false;"), wide = broken(RULE, "return true;");
+    ok("LP9 · both breakages are caught: 'late days count as missed' (LP1 goes red) and 'no day can be missed' (LP4 goes red)", none.streak(ten(), day(13), LATE) === 0 && wide.streak(ten(), day(15), LATE) !== 0);
+  });
+
   // ═══ PLAYING (in the battle frame): a win, a wrong play, a reveal, a missed day ═══
   await section('PLAYING: a win, a wrong play, a reveal, a missed day', async () => {
     const P = byDate(`${day(0)}`), w = winnerOf(P), l = loserOf(P);

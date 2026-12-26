@@ -7,6 +7,8 @@
  *  - Earlier puzzles of the batch may be played for fun; they never touch the streak. Future puzzles are never reachable.
  *  - (2026-10-16) A day with NO puzzle shows one from the ARCHIVE — the same earlier puzzle for every player that day — and
  *    such a day neither breaks nor extends the streak (it is skipped); a day that HAD a puzzle and was missed still ends it.
+ *  - (2026-12-26, PUZZLE-JOB-1) A day whose puzzle was filled in LATE counts the same way: the job stamps such a puzzle with
+ *    the UTC day it reached players ("published"), and its day is skipped, never missed. On time = no stamp.
  *  - Streak and best streak live in this browser only; every storage read/write is wrapped, and the page works with
  *    storage blocked (progress simply isn't kept).
  */
@@ -71,15 +73,18 @@
 
   // ── the streak: consecutive UTC days solved on their own date, counted back from today (or from yesterday while
   //    today is still open). A revealed day or a missed day ends it. Given the puzzle list, a day that had NO puzzle (an
-  //    archive day, after the first puzzle) is skipped: it neither breaks nor adds to the streak. ──
+  //    archive day, after the first puzzle) is skipped: it neither breaks nor adds to the streak. So is a day whose puzzle
+  //    was filled in late (`published` on that day or after it), unless it was solved or revealed that very day. ──
+  function cameLate(p) { return !!p.published && p.date <= p.published; }
   function streak(s, today, list) {
     var had = null, first = null;
-    if (list) { had = {}; list.forEach(function (p) { had[p.date] = true; if (!first || p.date < first) first = p.date; }); }
+    if (list) { had = {}; list.forEach(function (p) { had[p.date] = p; if (!first || p.date < first) first = p.date; }); }
     var d = s.solved[today] && !s.revealed[today] ? today : addDays(today, -1);
     if (s.revealed[today]) return 0;
     var n = 0;
     for (var guard = 0; guard < 4000; guard++) {
       if (had && !had[d] && first && d > first) { d = addDays(d, -1); continue; }   // an archive day: skipped
+      if (had && had[d] && cameLate(had[d]) && !s.solved[d] && !s.revealed[d]) { d = addDays(d, -1); continue; }   // filled in late: skipped
       if (!(s.solved[d] && !s.revealed[d])) break;
       n++; d = addDays(d, -1);
     }

@@ -211,6 +211,29 @@ const window28 = (t) => G.datesFrom(t, JOB.addDays(t, JOB.AHEAD - 1));
       && subjects(S1)[0] === "test base" && noMail.mails.length + noKey.mails.length === 0 && noMail.log.indexOf("test-key-never-sent") < 0 && noKey.log.indexOf(ADDR) < 0
       && clean(logLeaks(noMail.log)) && clean(logLeaks(noKey.log)), noMail.log.trim().split("\n").join(" | ") + " // " + noKey.log.trim().split("\n").join(" | "));
 
+  // ═══ PUZZLE-JOB-1 (owner rulings 2026-12-26) ═══
+  // a RED SUITE IS NAMED: stand-in suites in the clone — one red on two checks (its labels carry a card, a title and the
+  // address), one that stops early, one green
+  const SECRETLY = CARDS[0] + " — " + FX.days[0].title + " — " + ADDR;
+  const redSuites = (w) => { const dir = path.join(w.work, "tests", "suites");
+    fs.writeFileSync(path.join(dir, "daily.js"), "console.log('ALL GREEN — 3/3');\n");
+    fs.writeFileSync(path.join(dir, "puzzles.js"), "console.log(" + JSON.stringify("  ✓ E1 · fine\n  ✖ P · 2099-01-04 " + SECRETLY + "\n      " + SECRETLY + "\n  ✖ D2 · " + SECRETLY + "\n  ✖ " + SECRETLY + "\n\nFAILURES — 1/4") + "); process.exitCode = 1;\n");
+    fs.writeFileSync(path.join(dir, "dailygen.js"), "console.log(" + JSON.stringify("  ✓ N1 · fine") + "); throw new Error(" + JSON.stringify(SECRETLY) + ");\n"); };
+  const R1 = fresh(); redSuites(R1); const red = run(R1, ["weekly", "--today", T0], { DY_JOB_SUITES: "" });
+  ok("J19 · A RED SUITE IS NAMED: the log says which suite and which check (its short id, and the date of a per-puzzle check), every red one; a suite that stops early is named with the last check it reached; nothing committed, no email",
+    red.status !== 0 && /failed: suites-red/.test(red.log) && /red: suite puzzles, check p-2099-01-04\n/.test(red.log) && /red: suite puzzles, check d2\n/.test(red.log) && /red: suite puzzles, check unnamed\n/.test(red.log)
+      && /red: suite dailygen stopped early, after check n1\n/.test(red.log) && !/suite daily[ ,]/.test(red.log) && subjects(R1)[0] === "test base" && red.mails.length === 0, red.log.trim().split("\n").slice(-6).join(" | "));
+  ok("J20 · …and that log is as public-safe as before: no card, title, address or any other word of a check", clean(logLeaks(red.log)), JSON.stringify(logLeaks(red.log)));
+  // PUZZLES FILLED IN LATE: "today" is the fourth fixture day, so four days are already here or past (the window cut to 14
+  // days, to stay inside the fixture's two blocks)
+  const T3 = JOB.addDays(T0, 3), SHORT = [["AHEAD = 28", "AHEAD = 14"]], lateDays = fxDates.slice(0, 4);
+  const L = fresh(SHORT), lt = run(L, ["weekly", "--today", T3]), lp = remotePuzzles(L), stampOf = (list, d) => (list.find((p) => p.date === d) || {}).published;
+  ok("J21 · LATE DAYS ARE STAMPED: days already here or past when their puzzle arrives carry 'published' = the day of the run; days still ahead, and every older puzzle, carry none; the run made on the first fixture day itself stamped that one day only",
+    lt.status === 0 && lateDays.every((d) => stampOf(lp, d) === T3) && lp.filter((p) => p.published).length === 4 && lp.length === before.length && /4 day\(s\) filled late, marked published /.test(lt.log)
+      && before.concat(after).every((p) => p.date === T0 ? p.published === T0 : p.published === undefined) && clean(logLeaks(lt.log)), "exit " + lt.status + " · " + lp.filter((p) => p.published).length + " stamped");
+  const lv = run(L, ["veto", "--date", VETO, "--today", T3]), lw = remotePuzzles(L), swapped = JSON.stringify(lw.find((p) => p.date === VETO).setup) !== JSON.stringify(lp.find((p) => p.date === VETO).setup);
+  ok("J22 · a veto of a late day (vetoed on its own day) replaces the puzzle and keeps its stamp; every other stamp stays as it was", lateDays.indexOf(VETO) >= 0 && lv.status === 0 && swapped && lw.every((p) => p.published === stampOf(lp, p.date)) && lw.filter((p) => p.published).length === 4, "exit " + lv.status + " · swapped " + swapped + " · " + lv.log.trim().split("\n").slice(-1));
+
   // ═══ THE OWNER'S BREAKAGES — each applied to the job's source, each caught ═══
   const M1 = fresh([['    say("checked", P.id);', '    say("checked", P.id); console.log(j.winner.play);']]), r1 = run(M1, ["weekly", "--today", T0]);
   ok("B1 · breakage 'print an answer to the log' is caught (J4 goes red)", !clean(logLeaks(r1.log, [])));
@@ -229,6 +252,12 @@ const window28 = (t) => G.datesFrom(t, JOB.addDays(t, JOB.AHEAD - 1));
 
   const M5 = fresh([['  say("start", "weekly", t);\n  requireSecrets();', '  say("start", "weekly", t);']]), r5 = run(M5, ["weekly", "--today", T0], { PREVIEW_EMAIL: "" });
   ok("B5 · breakage 'generate before checking the secrets' is caught (J17 goes red: the job generates, commits and pushes with no address to preview to)", subjects(M5)[0] !== "test base" && /wrote 14 day/.test(r5.log), r5.log.trim().split("\n").slice(-3).join(" | "));
+
+  const M6 = fresh([['return m ? m[1].toLowerCase() + (m[2] ? "-" + m[2] : "") : "unnamed"; };', 'return line; };']]); redSuites(M6);
+  const r6 = run(M6, ["weekly", "--today", T0], { DY_JOB_SUITES: "" });
+  ok("B6 · breakage 'print a red check's whole label' is caught (J20 goes red)", /failed: suites-red/.test(r6.log) && !clean(logLeaks(r6.log)));
+  const M7 = fresh(SHORT.concat([["  late.forEach((p) => { p.published = day; });", ""]])), r7 = run(M7, ["weekly", "--today", T3]);
+  ok("B7 · breakage 'fill late days without the stamp' is caught (J21 goes red)", r7.status === 0 && !lateDays.every((d) => stampOf(remotePuzzles(M7), d) === T3));
 
   fs.rmSync(TMP, { recursive: true, force: true });
   console.log("\n" + (fail ? "FAILURES" : "ALL GREEN") + " — " + pass + "/" + (pass + fail));

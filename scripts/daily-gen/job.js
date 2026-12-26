@@ -39,6 +39,10 @@ const MSG = {
   checked: (id) => "checked " + id,
   wrote: (n) => "wrote " + n + " day(s)",
   suites: (n) => "daily suites green (" + n + " checks)",
+  red: (suite, id) => "red: suite " + suite + ", check " + id,
+  redmore: (suite, n) => "red: suite " + suite + ", " + n + " more check(s)",
+  stopped: (suite, id) => "red: suite " + suite + " stopped early, after check " + id,
+  late: (n, day) => n + " day(s) filled late, marked published " + day,
   commit: (sha) => "committed " + sha,
   push: (n) => "pushed on attempt " + n,
   rebase: (n) => "push " + n + " rejected: rebased onto the remote",
@@ -68,11 +72,22 @@ function readState() {
   delete require.cache[require.resolve(NOTES)];
   return { puzzles: JSON.parse(fs.readFileSync(PUZ, "utf8")), notes: require(NOTES), fix: JSON.parse(fs.readFileSync(FIX, "utf8")) };
 }
+function writePuzzles(all) { fs.writeFileSync(PUZ, "[\n" + all.map((p) => "  " + JSON.stringify(p)).join(",\n") + "\n]\n"); }
+// (PUZZLE-JOB-1, owner ruling 2026-12-26) a day that is already here or past when its first puzzle arrives was never offered
+// on time: its puzzle is stamped "published": <the UTC day it reaches players>, and the page's streak skips such a day.
+// Called once, last, so the stamp is the day of the push and not the day a long run began
+function markLate(dates, day) {
+  const all = readState().puzzles, late = all.filter((p) => dates.indexOf(p.date) >= 0 && p.date <= day);
+  if (!late.length) return;
+  late.forEach((p) => { p.published = day; });
+  writePuzzles(all); say("late", late.length, day);
+}
 function writeState(st, fresh) {
   // fresh: [{ puzzle, text, winner }] — the explanation is ENCODED, the answer only as its salted fingerprint
-  const byDate = {}; st.puzzles.forEach((p) => { byDate[p.date] = p; }); fresh.forEach((x) => { byDate[x.puzzle.date] = x.puzzle; });
-  const all = Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
-  fs.writeFileSync(PUZ, "[\n" + all.map((p) => "  " + JSON.stringify(p)).join(",\n") + "\n]\n");
+  // (a replaced day that had been filled in late keeps its "published" stamp: players still had no puzzle on that day)
+  const byDate = {}; st.puzzles.forEach((p) => { byDate[p.date] = p; });
+  fresh.forEach((x) => { const old = byDate[x.puzzle.date]; if (old && old.published) x.puzzle.published = old.published; byDate[x.puzzle.date] = x.puzzle; });
+  writePuzzles(Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1)));
   const notes = Object.assign({}, st.notes); fresh.forEach((x) => { notes[x.puzzle.id] = D.encodeNote(x.puzzle.id, x.text); });
   const src = fs.readFileSync(NOTES, "utf8"), head = src.slice(0, src.indexOf("(function (root) { var N = ")), tail = src.slice(src.indexOf(";\n", src.indexOf("var N = ")) + 2);
   fs.writeFileSync(NOTES, head + "(function (root) { var N = " + JSON.stringify(notes, null, 1) + ";\n" + tail);
@@ -148,15 +163,25 @@ function fillBlock(st, start, veto, saltBase) {
 // ── the suites that guard the Daily Puzzle, run on the written files before anything is committed ──
 // (the suite FILES are run directly: tests/run.js first checks for the whole stack — the web3 repo, forge artifacts — which a
 // job's checkout of this repo alone does not have; these three suites need only Node and tests/node_modules)
+// A RED SUITE IS NAMED (PUZZLE-JOB-1, owner ruling 2026-12-26): the log says which suite and which check — the check's short id
+// (its date too, for a per-puzzle check), taken only if it has an id's exact shape. The rest of a label never leaves here.
+const checkId = (line) => { const m = /^\s*[✓✖] ([A-Z]{1,3}\d{0,3}[a-z]?) ·(?: (\d{4}-\d{2}-\d{2})\b)?/.exec(line); return m ? m[1].toLowerCase() + (m[2] ? "-" + m[2] : "") : "unnamed"; };
+function nameRed(name, out, ended) {
+  const lines = out.split("\n"), red = lines.filter((l) => /^\s*✖ /.test(l)), done = lines.filter((l) => /^\s*[✓✖] /.test(l));
+  red.slice(0, 20).forEach((l) => say("red", name, checkId(l)));
+  if (red.length > 20) say("redmore", name, red.length - 20);
+  if (!ended || !red.length) say("stopped", name, done.length ? checkId(done[done.length - 1]) : "none");
+}
 function runSuites() {
   if (process.env.DY_JOB_SUITES === "skip") return;
-  let total = 0;
+  let total = 0, red = false;
   for (const name of ["daily", "puzzles", "dailygen"]) {
     const r = spawnSync(process.execPath, [path.join(SITE, "tests", "suites", name + ".js")], { cwd: path.join(SITE, "tests"), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
     const m = /ALL GREEN — (\d+)\/(\d+)\s*$/.exec(r.stdout || "");
-    if (r.status !== 0 || !m || m[1] !== m[2]) throw new JobError("suites-red");   // their labels are never echoed here
+    if (r.status !== 0 || !m || m[1] !== m[2]) { red = true; nameRed(name, r.stdout || "", /(ALL GREEN|FAILURES) — \d+\/\d+\s*$/.test(r.stdout || "")); continue; }   // the others still run, so one log names every red check
     total += +m[1];
   }
+  if (red) throw new JobError("suites-red");
   say("suites", total);
 }
 
@@ -258,6 +283,7 @@ async function weekly() {
     fresh.push(...got);
     st = readState();
   }
+  markLate(fresh.map((x) => x.puzzle.date), today());
   bumpStamps();
   runSuites();
   const days = fresh.map((x) => x.puzzle.date).sort();
