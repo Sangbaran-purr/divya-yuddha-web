@@ -2425,6 +2425,7 @@ body.puzzle #gearbtn, body.puzzle #unbindbtn, body.puzzle #shieldbtn, body.puzzl
     <div id="deck-o" class="deckstack"><img id="deckimg-o" alt=""><span class="deckcnt" id="deckcnt-o">12</span></div>
     <div id="deck-p" class="deckstack"><img id="deckimg-p" alt=""><span class="deckcnt" id="deckcnt-p">12</span></div>
     <div id="embers"></div>
+    <div id="standin" style="position:absolute;inset:0;z-index:5;pointer-events:none"></div><!-- STANDIN-1: under both effect layers -->
     <div id="victimlayer"></div><!-- T97b: hosts victim-showcase clones ABOVE the board rows (.half z-3) but BELOW #vfxcanvas z-5, so the strike renders OVER the held card. Static #field child → survives render() (which only fillRow()s the row containers). -->
     <div id="fxveil"></div><!-- WAVE1-CLIPS-1 FINAL ruling 4: the veil — above the cards and board art (.half z-3) and the victim clones (z-4, earlier in the DOM), under both effect layers (#vfxcanvas z-5, #effectclip z-6) -->
     <canvas id="vfxcanvas"></canvas>
@@ -7330,7 +7331,7 @@ function startGame(p0Faction, p1Faction){
   render();
   VFX.init(); VFX.resize();      // size the impact-VFX canvas to the now-visible board
   applyVfxQuality();   // T90: resolve the player's VFX-quality rung before the fetch
-  armVfxPreload();     // GROWTH-1 #16 (owner ruling 2026-11-06): the painted kit loads AFTER the first playable turn (pump), never ahead of it — the first match must be playable fast on 4G; the procedural fallback covers the gap (T67's own law)
+  armVfxPreload();     // GROWTH-1 #16 (owner ruling 2026-11-06): the painted kit loads AFTER the first playable turn (pump), never ahead of it — the first match must be playable fast on 4G; the light stand-in covers the gap (STANDIN-1; from T77 until then a miss drew nothing)
   clSheets(currentFactions.p0, currentFactions.p1);   // CLIP-LOAD-1: behind the packs. T81: lazy — only THIS match's factions' landing sheets (+ the Deva row plates if a Deva is in the match). Loads during the mulligan window.
   beginMulligan();          // play begins when the player confirms their opening hand
   try{ guideMatchStart(); }catch(e){}   // GUIDE-1
@@ -11219,7 +11220,7 @@ function choreoRace(promise, snap){
   });
 }
 // Fast-forward the ACTIVE choreography to completion immediately: resolve every pending cDelay and every rAF-based await.
-function fastForwardChoreo(){ if(!choreoActive) return; choreoSkip=true;
+function fastForwardChoreo(){ if(!choreoActive) return; choreoSkip=true; siClear();
   choreoTimers.forEach(([t,r])=>{ try{ clearTimeout(t); }catch(e){} try{ r&&r(); }catch(e){} }); choreoTimers=[];
   const fs=choreoForce; choreoForce=[]; fs.forEach(fn=>{ try{ fn(); }catch(e){} });
   if (RE && RE.mid && reLive){ RE=null; reLive=null; choreoCredit=0; try{ clearVictims(); }catch(e){} try{ render(); }catch(e){} }   // PASHU-ORDER-1 R8: a skip, a hidden tab or the watchdog drops a held play's copy and draws the live board at once
@@ -11234,7 +11235,7 @@ setInterval(()=>{ if(choreoActive && choreoStartedAt && (performance.now()-chore
 } }, 1500);
 // Defensive reset of ALL choreography globals — a new match must never inherit a stuck choreoActive from a prior match
 // whose choreo async was left pending (a hung rAF await) or rejected (an uncaught step exception, e.g. the drawImage race).
-function resetChoreo(){ try{ fxSkip(); }catch(e){} try{ mfSkip(); }catch(e){} try{ VS.cast=null; }catch(e){} RE=null; reLive=null; choreoCredit=0; choreoActive=false; choreoSkip=false; choreoStartedAt=0; choreoBudgetMs=CHOREO_WATCHDOG_MS; choreoForce=[]; materializingHeroes={}; if(aiTimer){ try{ clearTimeout(aiTimer); }catch(e){} aiTimer=null; }
+function resetChoreo(){ try{ fxSkip(); }catch(e){} try{ mfSkip(); }catch(e){} try{ VS.cast=null; }catch(e){} siClear(); RE=null; reLive=null; choreoCredit=0; choreoActive=false; choreoSkip=false; choreoStartedAt=0; choreoBudgetMs=CHOREO_WATCHDOG_MS; choreoForce=[]; materializingHeroes={}; if(aiTimer){ try{ clearTimeout(aiTimer); }catch(e){} aiTimer=null; }
   choreoTimers.forEach(([t])=>{ try{ clearTimeout(t); }catch(e){} }); choreoTimers=[]; pendingPlay=null; roundCountAtActionStart=0;
   bannerQ=[]; bannerActive=false; { const b=$('banner'); if(b){ clearTimeout(b._t); b.classList.add('hidden'); } }   // RULES-FIX-1 1.1: a round-end banner still queued or showing never follows the player into the next screen
   const layer=$('choreolayer'); if(layer){ layer.classList.remove('locked'); layer.onclick=null; layer.innerHTML=''; } }
@@ -12108,6 +12109,33 @@ fn _bp(c:vec3<f32>, thr:f32)->vec3<f32>{ let l=max(c.r,max(c.g,c.b)); return c*s
                  __forceBackend(pref){ gpu._pref=pref; try{ if(gpu.gcanvas){ gpu.gcanvas.remove(); gpu.gcanvas=null; } if(gpu.app&&gpu.app.destroy) gpu.app.destroy(true); }catch(e){} gpu.app=null; gpu.enabled=false; gpu.texReady=false; gpu.disabled=false; gpu.sprites.length=0; gpu.particles.length=0; return gpuInit(); } },   // G2: force webgl to prove the GLSL variants run
            sprAura, sprBloom, sprRing, sprSmoke, sprLightning, sprShield, sprVenom, sprSurge, sprStreak, sprC1aDeva, sprLanding, sprBrahmastra, sprGayatri, sprVajra, sprGandiva, sprSanjeevani, sprDamage, sprBuff, sprShieldForm, sprVenomTick, sprChaosWash, sprChaosMark, sprPashupatastra, sprSudarshana, sprNagapasha, sprPavamana, sprRamanaam, sprOathCast, sprOathFire, sprMrityunjaya, sprSarpaA, sprSarpaB, sprLankaFire, sprLankaWash, sprVenomSurge, sprVenomDrain, sprAhamkara, sprSanjivani, sprMohini, sprTamasa, sprNagastra, sprAmritaBless, sprAmritaRevive, sprKavacha, sprTripuraRise, sprTripuraFall, sprChandrahas, sprRamasignet, sprKishkindhacrown, sprPatala, sprAnantacoil, sprAnantacoilBirth, sprDevaHeroEntry, sprIndraHeroEntry, sprAgniHeroEntry, sprVarunaHeroEntry };
 })();
+/* STANDIN-1 (owner ruling, 25 Dec 2026) — THE LIGHT STAND-IN: a ring on the card, or an oval of light inside the affected half, drawn by code when a painted effect answers "not drawn"
+   (its sheet has not arrived, and no clip or figure owned the moment). The painted effect is asked first, so the two never show for the same effect; one that arrives meanwhile plays from its next use.
+   SI_MAP: painted effect → [ 'half' | 1 a ring that opens (arrive, gain) | -1 a ring that closes in (harm), the card's ID (its home faction's colour) or a faction or the real mark's own colour, ms from its event to the ruled beat ]. */
+const SI_MAP={ sprLanding:[1], sprC1aDeva:[1,'devas'], sprDevaHeroEntry:[1,'devas'], sprIndraHeroEntry:[1,'indra'], sprAgniHeroEntry:[1,'agni'], sprVarunaHeroEntry:[1,'varuna'],
+  sprDamage:[-1,'#ff3131'], sprVenomTick:[-1,'#a8f01f'], sprBuff:[1,'#ffab2e'], sprShieldForm:[1,'#ffc64c'], sprChaosMark:[1,'#ff2714'], sprChaosWash:['half','asuras'],
+  sprBrahmastra:['half','brahmastra',1110], sprPashupatastra:['half','pashupata',1110], sprTamasa:['half','tamasa',770], sprPavamana:['half','pavamana',700], sprKavacha:['half','kavacha',700], sprNagastra:['half','nagastra'],
+  sprGayatri:['half','gayatri'], sprRamanaam:['half','ramanaam'], sprAmritaBless:['half','amrita'], sprKishkindhacrown:['half','kishkindhacrown'], sprRamasignet:['half','ramasignet'], sprChandrahas:['half','chandrahas'], sprPatala:['half','patala'],
+  sprAnantacoil:['half','anantacoil'], sprTripuraRise:['half','tripura'], sprTripuraFall:['half','tripura'], sprVenomSurge:['half','venomstrike'], sprVenomDrain:['half','venomstrike'], sprSarpaB:['half','sarpasatra'], sprLankaFire:['half','lankadahan'], sprLankaWash:['half','lankadahan'],
+  sprVajra:[-1,'vajra'], sprGandiva:[-1,'gandiva'], sprSudarshana:[-1,'sudarshana',380], sprNagapasha:[-1,'nagapasha'], sprSarpaA:[-1,'sarpasatra'], sprOathCast:[1,'kishkindhaoath'], sprOathFire:[1,'kishkindhaoath'], sprSanjeevani:[1,'sanjeevani'], sprSanjivani:[1,'sanjivani'],
+  sprMrityunjaya:[1,'mrityunjaya'], sprMohini:[1,'mohini'], sprAhamkara:[1,'ahamkara'], sprAmritaRevive:[1,'amrita'], sprAnantacoilBirth:[1,'anantacoil'] };
+const SI={ at:0 };   // when the event now playing began
+function siDraw(k, a){
+  const host=$('standin'), F=$('field'), [shape, who, beat]=SI_MAP[k], land=k==='sprLanding', [x, y, w0]=land ? a.slice(1) : a, now=performance.now(), f=F.getBoundingClientRect(), half=shape==='half';
+  if(reducedMotion() || choreoSkip || host.childElementCount>=16) return;
+  const id=land ? a[0] : who, col=id[0]==='#' ? id : FAC_HEX[CARD_FACTION[id]||id], w=(w0||f.width*.16)*2.1; let r={ left:x-w/2, top:y-w/2, width:w, height:w };
+  if(half) r=[...F.querySelectorAll('.half')].map(h=>h.getBoundingClientRect()).find(h=>y>=h.top && y<=h.bottom);
+  const spot=k+Math.round(x)+','+Math.round(y); if(!r || !col || [...host.children].some(e=>e._spot===spot && now-e._at<50)) return;   // one ring where one beat asks twice (Agneyastra's strike and its damage mark)
+  const rise=Math.max(70*vfxT(), beat ? SI.at+beat*vfxT()-now : 0), T=rise+(half?700:460)*vfxT(), b=rise/T, S=half ? [.72,1,1] : shape<0 ? [1.35,.8,.7] : [.62,1,1.18], el=document.createElement('div');
+  el._spot=spot; el._at=now; el.dataset.k=k; el.dataset.col=col;
+  el.style.cssText=`position:absolute;left:${r.left-f.left}px;top:${r.top-f.top}px;width:${r.width}px;height:${r.height}px;opacity:0;will-change:transform,opacity;background:`+(half
+    ? `radial-gradient(closest-side,${col}00 0,${col}40 60%,${col}d9 68%,#fff3d0d9 70.5%,${col}d9 73%,${col}40 79%,${col}00 100%),radial-gradient(closest-side,${col}66,${col}00)`
+    : `radial-gradient(closest-side,${col}00 48%,${col}73 62%,#fff3d0e6 69%,${col}cc 73%,${col}00 100%)`);
+  host.appendChild(el); setTimeout(()=>el.remove(), T+80);
+  el.animate([{ opacity:0, transform:`scale(${S[0]})` }, { opacity:beat?.4:.6, offset:b*.7 }, { opacity:1, transform:`scale(${S[1]})`, offset:b }, { opacity:0, transform:`scale(${S[2]})` }], { duration:T, easing:'linear' }).onfinish=()=>el.remove();
+}
+for(const k in SI_MAP){ const painted=VFX[k]; if(painted) VFX[k]=function(...a){ const r=painted.apply(this, a); if(r===false){ try{ siDraw(k, a); }catch(e){} } return r; }; }   // fail-open: the painted effect's own answer goes back unchanged, whatever the stand-in does
+function siClear(){ try{ $('standin').textContent=''; }catch(e){} }   // a skip, a new match
 function cpulse(el, cls){ if(!el||reducedMotion())return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(()=>el.classList.remove(cls),320*vfxT()); }
 // T90 JANK WATCHER — during MATCH CHOREOGRAPHY ONLY, detect sustained frame stutter and (at most once/session) suggest a lower VFX quality. Suggest, never force, never nag.
 let jankOnsets=[], jankLastDropped=false, jankPromptShown=false;
@@ -12158,6 +12186,7 @@ async function attributeSource(ev, evs, snap){   // ~520ms source beat (cpulse +
   else { const t0=ev.targetUids && ev.targetUids[0]; const tp = (t0 && koePos[t0]) || { cx: window.innerWidth/2, top: window.innerHeight*0.42, rect:{top: window.innerHeight*0.42} }; calloutAt(tp, cause); await cDelay(480); }   // T88b: SOURCELESS delayed cause (only Surasa-died-but-trap-fired reaches here today) → name the cause at the victim's (kill-on-entry showcase) position, else screen-centre. Kumbhakarna/Kalanemi/decay always have a board source above.
 }
 async function playEvent(ev, snap, evs=[]){   // T83: evs = this action's event slice, for the surviving-damage look-ahead (a same-uid destroy ⇒ killing blow ⇒ no tick)
+  SI.at=performance.now();   // STANDIN-1
   try{ fxBeatFrom(ev); }catch(e){}   // EXPORT-5: a routed clip hears its REAL beat here
   playEventSound(ev);
   const src = ev.sourceUid!=null ? posOf(ev.sourceUid, snap) : null;
@@ -12216,7 +12245,7 @@ async function playEvent(ev, snap, evs=[]){   // T83: evs = this action's event 
       }
     }
     if(isBody && src && c && c.t==='hero' && mfRouted(c.id)){ if(await mfManifest(c, ev, evs, tier)) return; }   // EXPORT-2: a routed Hero manifests (AWAKEN→EMERGE→ACT→SETTLE); not ready or failed → today's path below, untouched
-    // T67 painted sprite layer (falls back to procedural when a sprite isn't loaded)
+    // T67 painted sprite layer (a sheet not loaded yet: the light stand-in, STANDIN-1; from T77 until then nothing was drawn)
     if(isBody && src){ const fac=cardHomeFaction(c) || (G.players[ownerPiOfUid(ev.sourceUid)]||{}).faction || 'devas', isHero=(c.t==='hero');
       if(LEGACY_VFX) VFX.sprRing(src.cx, src.rect.top+src.rect.height*0.78, fac, src.rect.width*(isHero?1.15:1));                          // E2 landing ground ring (faction-tinted; heroes land bigger) [T77-gated]
       // T67b R1: EVERY Hero entrance (both seats, all factions, ALL rarities) gets a faction-tinted aura at combat weight — Epic heroes no longer land bare; L/M heroes also keep the spectacle stack below. Ambient-Deva UNITS keep their small blessing aura.
@@ -12506,7 +12535,7 @@ const fxReady = (cardId)=>{ const s=FX.specs[cardId]; return !!(s && fxClips(s).
      The page hands the module the images it asks for during loadMatchSheets, so it can hold that onload until the clip ends — then one sheet
      at a time, those the last play named first. The module's bytes are untouched.
    · NEVER STARVED: a play whose own sheets are still waiting starts them at once; a landed one is converted before the play's first beat;
-     nothing is held past CL_HOLD_MS. A miss draws the simpler procedural effect, as an unloaded sheet always has.
+     nothing is held past CL_HOLD_MS. A miss draws the light stand-in (STANDIN-1); before it, since T77, a miss drew nothing.
    Reduced motion plays no clip: nothing is asked for early and nothing waits. The Daily Puzzle loads exactly what it did (only the hold applies). */
 const CL_LIMIT_MS=20000;   // the longest the sheets and figures wait for the packs, from the match start (owner ruling, 23 Dec 2026)
 const CL_HOLD_MS=12000;    // the longest a landed sheet waits for a clip to end (the longest clip is ~5 s): a stalled clip cannot keep it
