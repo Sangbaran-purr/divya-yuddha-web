@@ -7417,7 +7417,7 @@ function renderMulligan(){
     const d=document.createElement('div'); d.className='mull-card'+(mullMarked.has(c.uid)?' marked':'');
     const art=document.createElement('div'); art.className='mc-art';
     const img=new Image(); img.alt=c.n; img.onerror=()=>{ art.innerHTML=artPending(c, currentFactions.p0); };
-    img.src=cardArtSrc(c, currentFactions.p0); art.appendChild(img); d.appendChild(art);
+    cardPic(img, cardArtSrc(c, currentFactions.p0), true); art.appendChild(img); d.appendChild(art);
     const band=document.createElement('div'); band.className='mc-band';
     band.innerHTML=`<div class="mc-nm">${c.n}</div>`+(c.sub?`<div class="mc-epi">${c.sub}</div>`:'')+
       `<div class="mc-pow">${c.p>0?`POWER ${c.p}`:'POWER N/A'}</div>`;
@@ -8641,13 +8641,13 @@ function fiGalleryOrder(faction){
 const fiLoadedFrames = new Set();   // srcs whose full frame has finished loading (browser also HTTP-caches)
 const fiFrameCache = {};            // off-DOM preload Image objects (kept alive so N±1 neighbors stay warm)
 let fiInspState = null, fiInspEls = null, fiSwiped = false, fiTouchX = null, fiTouchY = null;
-function fiPreload(src){ if(fiFrameCache[src]) return; const img=new Image(); fiFrameCache[src]=img; img.onload=()=>fiLoadedFrames.add(src); img.src=src; }
+function fiPreload(src){ if(fiFrameCache[src]) return; const img=new Image(); fiFrameCache[src]=img; img.onload=()=>fiLoadedFrames.add(src); cardPic(img, src); }
 function fiStageFrame(src, alt, isCurrent){   // shared: spinner-if-uncached → swap the full frame in when loaded
   const stage=fiInspEls.stage, img=new Image(); img.className='fi-insp-frame'; img.alt=alt;
   img.onload=()=>{ fiLoadedFrames.add(src); if(isCurrent()) stage.replaceChildren(img); };
   img.onerror=()=>{ if(isCurrent()) stage.replaceChildren(fh('div',{class:'fi-insp-eff'},'Image unavailable.')); };
   if(fiLoadedFrames.has(src)) stage.replaceChildren(img); else stage.replaceChildren(fh('div',{class:'fi-insp-spin'}));
-  img.src=src;
+  cardPic(img, src);   // CARDLIGHT-1: a card's sharp picture; a realm board's address is not a card's and passes through unchanged
 }
 function fiShowCard(){
   if(fiInspState.mode==='board') return fiShowBoard();
@@ -9597,8 +9597,8 @@ function forgeRenderArch(ow){
   ow = ow || forgeOwnedWave();
   const d=forgeArchId?cardById(forgeArchId):null;
   const box=$('forge-arch-card'); box.innerHTML='';
-  if(d){ const im=document.createElement('img'); im.alt=d.n; im.src=fiArtStem(d, forgeFaction);
-    im.onerror=()=>{ box.innerHTML=artPending(d, forgeFaction, {sigil:true}); }; box.appendChild(im); }
+  if(d){ const im=document.createElement('img'); im.alt=d.n;
+    im.onerror=()=>{ box.innerHTML=artPending(d, forgeFaction, {sigil:true}); }; cardPic(im, fiArtStem(d, forgeFaction)); box.appendChild(im); }
   const act=$('forge-arch-act'); act.innerHTML='';
   if(!d) return;
   const t=d.t, inDeck=forgePicks.includes(d.id), owned=forgeCardOwned(d.id, ow);
@@ -9703,8 +9703,8 @@ function buildCardFaces(def, faction, opts={}){
   const face=document.createElement('div'); face.className='cc-face';
   const art=document.createElement('div'); art.className='cc-art';
   const im=document.createElement('img'); im.alt=def.n;
-  if(opts.full) im.src=fiArtStem(def,faction); else { im.loading='lazy'; im.src=fiThumbSrc(def,faction); }
   im.onerror=()=>{ art.innerHTML=artPending(def, faction, opts.full?{sigil:true}:{}); };
+  if(opts.full) cardPic(im, fiArtStem(def,faction)); else { im.loading='lazy'; im.src=fiThumbSrc(def,faction); }
   art.appendChild(im); face.appendChild(art);
   /* T39 — the CSS band. name / epithet / power. The EPITHET is def.sub read LIVE from the engine: all 176 cards
      carry one, so no conditional and no map. Full frames are NOT rendered at grid size — the zoom lightbox shows
@@ -9763,8 +9763,9 @@ function openZoom(def, faction){
   if(!def) return;
   const body=$('zoom-body'); body.innerHTML='';
   const im=document.createElement('img');
-  im.alt=def.n; im.src=fiArtStem(def, faction);                     // the FULL frame (not the thumb) for a real zoom
+  im.alt=def.n;
   im.onerror=()=>{ body.innerHTML=`<div class="zoom-ph">${artPending(def, faction, {sigil:true})}</div>`; };
+  cardPic(im, fiArtStem(def, faction));                     // the FULL frame (not the thumb) for a real zoom
   body.appendChild(im);
   lockZoomScroll();                      // freeze the underlying metascreen, remember where it was
   $('cardzoom').classList.remove('hidden');
@@ -10417,21 +10418,44 @@ function cardArtSrc(c, faction){
     : `${stem}_r${rar}.png`)             // Astras / Mantras / Artifacts
     + v;
 }
+/* CARDLIGHT-1 (owner rulings, 28 Dec 2026) — LIGHTER CARD PICTURES. https://sangbaran-purr.github.io/divya-yuddha/assets/cards/hand/ (360 px, for the hand) and https://sangbaran-purr.github.io/divya-yuddha/assets/cards/lite/
+   (750 px, for the large views) hold the same stems as https://sangbaran-purr.github.io/divya-yuddha/assets/cards/ as WebP. cardArtSrc is untouched: boards and thumbs are built from
+   it. A light file that is missing or cannot be read falls back ONCE to today's file, then to the caller's own error handling; it is
+   not asked for again. They carry CARD_ART_V: ANY re-export of a card, today's file or a light one, must raise it.
+   Set img.onerror BEFORE calling cardPic. */
+const CARD_BAD=new Set(), CARD_HELD=new Map(), CARD_HELD_MAX=60;   // light files that failed · loaded pictures kept, so a redraw finds them at once
+function cardPicSrc(src, hand){ return src.replace('https://sangbaran-purr.github.io/divya-yuddha/assets/cards/', 'https://sangbaran-purr.github.io/divya-yuddha/assets/cards/'+(hand?'hand/':'lite/')).replace('.png?v=', '.webp?v='); }
+function cardPic(img, src, hand){
+  const pic=cardPicSrc(src, hand), own=img.onerror;
+  img.addEventListener('load', ()=>{ const u=img.src; let k=CARD_HELD.get(u); CARD_HELD.delete(u); if(!k){ k=new Image(); k.src=u; } CARD_HELD.set(u, k); if(CARD_HELD.size>CARD_HELD_MAX) CARD_HELD.delete(CARD_HELD.keys().next().value); });
+  if(pic===src || CARD_BAD.has(pic)){ img.src=src; return; }
+  img.onerror=()=>{ CARD_BAD.add(pic); img.onerror=own; img.src=src; };
+  img.src=pic;
+}
 /* T93/T93b — BOARD TILE SOURCE. The frameless art-forward tiles live in https://sangbaran-purr.github.io/divya-yuddha/assets/board/ under the SAME canonical stem as
    the framed cards (the thumbs dir-swap precedent), so the mapping is a dir + cache-stamp swap on cardArtSrc. Own stamp
    (BOARD_ART_V) bound to the tile bytes; the framed CARD_ART_V is untouched. */
 const BOARD_ART_V = 'b61';   // bumped from 't93' on the board-art swap — the 60/60 purpose-made zoomed tiles are byte changes across the set, so the cache stamp must move
 function boardTileSrc(c, faction){ return cardArtSrc(c, faction).replace('https://sangbaran-purr.github.io/divya-yuddha/assets/cards/','https://sangbaran-purr.github.io/divya-yuddha/assets/board/').replace('?v='+CARD_ART_V, '?v='+BOARD_ART_V); }
-function attachArt(el, c, faction, board){
+function attachArt(el, c, faction, board, hand){
+  const mine=el.__art={};                           // CARDLIGHT-1: the card view is one element reused — only its latest card may put a picture in it
   if (c.ghost || c.id==='ghost') return;            // Yama tokens have no art
   const img=new Image();
   img.className='art'; img.alt=c.n;
-  const put=()=>{ if (img.parentNode!==el){ el.insertBefore(img, el.firstChild); el.classList.add('has-art'); } };
+  const put=()=>{ if (el.__art===mine && img.parentNode!==el){ el.insertBefore(img, el.firstChild); el.classList.add('has-art'); } };
   img.onload=put;
   if (board){ img.onerror=()=>{ img.onerror=null; img.src=cardArtSrc(c, faction); };   // T93b: a missing board tile (e.g. The Setu Stones — no master) falls back to the framed card; if THAT 404s too, the (nulled) handler leaves it unloaded (no-art fallback, as before)
     img.src=boardTileSrc(c, faction); }
-  else img.src=cardArtSrc(c, faction);              // hand + inspect keep the framed derivative, unchanged
-  if (img.complete && img.naturalWidth>0) put();    // WAVE1-CLIPS-1: a picture already in the cache is drawn at once — a redrawn row (the held board at its beat) never shows the name-only placeholder for a frame
+  else cardPic(img, cardArtSrc(c, faction), hand);  // CARDLIGHT-1: the hand's picture, or the sharp one for the card view
+  if (!board && !hand && !(img.complete && img.naturalWidth>0)){   // the card view, the sharp picture still on its way: the hand's picture stands in its place until it is decoded, then one swap
+    const soft=new Image(); soft.className='art'; soft.alt=c.n; soft.decoding=img.decoding='sync';   // drawn with the frame it enters, never a blank one
+    const stand=()=>{ if (el.__art===mine && !img.parentNode && !soft.parentNode){ el.insertBefore(soft, el.firstChild); el.classList.add('has-art'); } };
+    const swap=()=>{ if (soft.parentNode===el && el.__art===mine) soft.replaceWith(img); else put(); };
+    img.onload=()=>{ if (img.decode) img.decode().then(swap, ()=>{ if (img.onerror) img.onerror(); else swap(); }); else swap(); };   // a light file that arrives but cannot be decoded: today's file, once
+    soft.onload=stand; cardPic(soft, cardArtSrc(c, faction), true); if (soft.complete && soft.naturalWidth>0) stand();
+    return;
+  }
+  if (img.complete && img.naturalWidth>0){ if (!board) img.decoding='sync'; put(); }    // WAVE1-CLIPS-1: a picture already in the cache is drawn at once — a redrawn row (the held board at its beat) never shows the name-only placeholder for a frame
 }
 
 /* ---------- board minis (art-first, medallion power) ---------- */
@@ -10597,7 +10621,7 @@ function render(targetSet){
        state classes (focus/targetable/dead/story-hi/…) are PRESERVED verbatim; only the inner structure changed. */
     d.innerHTML=`<div class="hc-band"><div class="hc-nm">${c.n}</div>${c.sub?`<div class="hc-epi">${c.sub}</div>`:''}</div>`+
       `${c.p>0?`<div class="hc-chip">${c.p}</div>`:''}${c.lockedRound===G.round?'<div class="lockicon">🔒</div>':''}`;
-    attachArt(d, c, me.faction);   // inserts <img class="art"> as first child → the crop layer (CSS)
+    attachArt(d, c, me.faction, false, true);   // inserts <img class="art"> as first child → the crop layer (CSS)
     d.onclick=()=>openInspect(c, ME, ok?i:-1);
     hand.appendChild(d);
   });
@@ -11117,7 +11141,7 @@ function fillShowcase(c, opts){
     ((c.r==='L'||c.r==='M')?`<div class="sc-tag">${RARITY_NAME[c.r]}</div>`:'')+ tag +
     (isBody?`<div class="sc-pw">${base}</div>`:'')+
     `<div class="sc-txt"><div class="sc-nm">${c.n}</div>${c.sub?`<div class="sc-sub">${c.sub}</div>`:''}<div class="sc-ty">${TYPE_ICON[c.t]||''} ${c.t} · ${RARITY_NAME[c.r]}</div><div class="sc-fx">${c.txt||''}</div></div>`;
-  const img=new Image(); img.className='sc-art'; img.onerror=()=>img.remove(); img.src=cardArtSrc({...c, base}, G.players[OPP].faction); el.insertBefore(img, el.firstChild);
+  const img=new Image(); img.className='sc-art'; img.onerror=()=>img.remove(); cardPic(img, cardArtSrc({...c, base}, G.players[OPP].faction)); el.insertBefore(img, el.firstChild);
   el.classList.toggle('shimmer', !reducedMotion() && (c.r==='L'||c.r==='M'));   // Mythic/Legendary shimmer sweep
 }
 // showcase an opponent play. `playedAs` = the play event's abilityName (the PRE-copy name — emitted before Maricha overwrites the
@@ -13639,7 +13663,7 @@ function openOppPeek(){
     const d=document.createElement('div'); d.className='oppeek-card';
     const img=new Image(); img.className='oppeek-art'; img.alt=c.n;
     img.onerror=function(){ img.onerror=null; img.remove(); d.innerHTML='<div class="oppeek-fallback"><div class="ofn">'+c.n+'</div><div class="oft">'+c.t+(c.p?(' · P'+c.p):'')+'</div></div>'; };
-    img.src=cardArtSrc({...c, base:c.p}, currentFactions.p1);
+    cardPic(img, cardArtSrc({...c, base:c.p}, currentFactions.p1), true);
     d.appendChild(img); box.appendChild(d);
   });
   $('oppeek').classList.remove('hidden');
@@ -14110,7 +14134,7 @@ function pzLoad(P){
     if (Pz !== me1) return;
     pzPrefetch('fx'); pzPrefetch('mf');
     pzPost({ type:'puzzle:loaded', id: Pz.id, tries: Pz.tries, sheets,
-             clips: FX.routes ? ids.filter(id=>FX.routes[id]) : [], actors: MF.reg ? ids.filter(id=>MF.reg[id]) : [] });
+             clips: FX.routes ? [...new Set(ids.filter(id=>FX.routes[id]).concat(Pz.trig.vsDrain && FX.routes.venomstrike && FX.routes.venomstrike.drain ? ['venomstrike'] : []))] : [], actors: MF.reg ? ids.filter(id=>MF.reg[id]) : [] });
   });
 }
 // may the player do this now? one card, any Leaps, then End turn — never during a reveal, never after the result
